@@ -1,0 +1,168 @@
+# Upgrade Card Catalog
+
+This catalog covers universal cards, weapon-family cards, weapon unlocks, and the generated upgrades for each weapon.
+
+Rarity tiers: **Street** (rarity 0), **Deluxe** (rarity 1), **Legendary** (rarity 2). Repeatable cards have no stack limit.
+Offensive card bonuses are reduced by 20%; fractional projectile, pierce, summon, and talisman bonuses are probabilistically rounded to preserve their listed averages.
+
+Weapon-only upgrades are offered while that weapon is equipped. Unlock cards are Legendary, require an open weapon slot, and become eligible at the listed player level. Family cards are eligible when at least one qualifying weapon is equipped.
+
+## World Pickups
+
+| Pickup | Chinese name | Drop chance per normal kill | Effect |
+| --- | --- | --- | --- |
+| Pineapple Bun | 菠蘿包 | 1.4% × drop-rate multiplier | Restore 30 HP immediately |
+| Xiao Long Bao | 小籠包 | 1.4% × drop-rate multiplier | Restore 2% max HP per second for 5 seconds; repeat pickups extend the duration without increasing the rate |
+
+## Universal Cards
+
+| Card | Chinese name | Rarity | Effect | Stack limit |
+| --- | --- | --- | --- | --- |
+| Wah! Damage | 威力大增 | Deluxe | +9.6% damage for all weapons | Uncapped |
+| Turbo Hands | 快手快手 | Street | +8% fire rate | Uncapped |
+| Rooftop Feet | 飛毛腿 | Street | +7% move speed | Uncapped |
+| Pineapple Bun | 菠蘿包 | Street | +25 max HP and heal 25 HP | Uncapped |
+| Octopus Magnet | 八達通 | Street | +35% pickup range | Uncapped |
+| Silk Stocking Tea | 絲襪奶茶 | Deluxe | +1 max shield and refill shields | Uncapped |
+| Grandma's Hug | 婆婆補身 | Street | Heal 45 HP | Uncapped |
+| Pork Chop Tonic | 叉燒滋補 | Deluxe | +2 HP/s regeneration | Uncapped |
+| Lucky Cat Paw | 招財貓爪 | Deluxe | +4.8% critical chance | Uncapped |
+| Big Uncle Swing | 師兄重手 | Deluxe | +14.4% critical damage | Uncapped |
+| Newspaper Jacket | 日報勞累 | Deluxe | +6% damage reduction | Uncapped |
+| Dim Sum Timing | 点心火候 | Deluxe | -7.2% tactical skill cooldown | Uncapped |
+| Overclocked Street God | 強到喊 | Legendary | +8% damage and +8% fire rate | Uncapped |
+| Big Area Gang | 範圍加大 | Deluxe | +9.6% area of effect | Uncapped |
+| Octopus Wisdom | 章魚智慧 | Deluxe | +15% XP gained from pickups | Uncapped |
+| Lucky Sweep | 執到手軟 | Deluxe | +20% drop rate | Uncapped |
+| Keen Trigger | 狀態連發 | Deluxe | +20% ailment chance | Uncapped |
+| Potent Ritual | 效果加強 | Deluxe | +16% ailment effect | Uncapped |
+| Lingering Hex | 持續加長 | Deluxe | +16% ailment duration | Uncapped |
+
+## Weapon Cards
+
+Each weapon section lists its unlock card (if any), weapon-specific upgrades, and eligible weapon-family cards. Repeatable upgrades have no stack limit.
+
+### 霓虹斬 — NEON CLEAVER
+
+Gear bonus when selected or added to the belt: **+6% attack speed, +4% move speed, and +1 shield**. Base ailment: **Shock, 35%**. This weapon has no unlock card.
+
+| Card | Rarity | Effect |
+| --- | --- | --- |
+| Sharper Neon (霓虹斬利刃) | Deluxe | +24% Neon Cleaver damage |
+| Wrist Flick (甩手斬) | Street | Neon Cleaver swings 20% faster |
+| 霓虹斬 精進 (Skill Mastery) | Deluxe | Tactical skills cool down 16% faster |
+| 霓虹斬 開刃 (Base Damage) | Deluxe | +12.8 base damage to primary attacks and skills |
+| 霓虹斬 調校 (Skill Mult) | Deluxe | +20% active-skill damage multiplier |
+
+### 雞蛋仔重砲 — WAFFLE GATLING
+
+Unlock: **Level 3**. Gear bonus: +8% critical chance. Base ailment: **Slow, 100%**.
+
+| Card | Rarity | Effect |
+| --- | --- | --- |
+| 雞蛋仔重砲 (Waffle Gatling) | Legendary | Unlocks Waffle Gatling and activates its gear bonus |
+| Extra Batter (雞蛋仔加漿) | Deluxe | +24% Waffle Gatling damage |
+| Oiled Hopper (加機油) | Street | Waffle Gatling fires 20% faster |
+| 雞蛋仔重砲 精進 (Skill Mastery) | Deluxe | Tactical skills cool down 16% faster |
+| 雞蛋仔重砲 開刃 (Base Damage) | Deluxe | +4 base damage to primary attacks and skills |
+| 雞蛋仔重砲 調校 (Skill Mult) | Deluxe | +20% active-skill damage multiplier |
+| Extra Round (多射一發) | Legendary | +0.8 projectile per stack on average; fractional bonus rounds randomly per volley. Projectile-family card |
+| More Spirits (多一隻) | Legendary | +0.8 summons per stack on average; fractional bonus rounds randomly for vortex jiangshi and stove-turret beams |
+| Through & Through (一穿到底) | Legendary | +0.8 pierce per stack on average; fractional bonus rounds randomly per projectile. Projectile-family card |
+
+### 靈符寶扇 — CHARM FAN
+
+Unlock: **Level 6**. Gear bonus: -8% skill cooldown and +1 HP/s regeneration. Base ailment: **Curse, 100%**.
+
+| Card | Rarity | Effect |
+| --- | --- | --- |
+| 靈符寶扇 (Charm Fan) | Legendary | Unlocks Charm Fan and activates its gear bonus |
+| Ancestral Charms (祖傳靈符) | Deluxe | +24% Charm Fan damage and an average of +0.8 talisman per stack |
+| 靈符寶扇 精進 (Skill Mastery) | Deluxe | Tactical skills cool down 16% faster |
+| 靈符寶扇 開刃 (Base Damage) | Deluxe | +6.4 base damage to primary attacks and skills |
+| 靈符寶扇 調校 (Skill Mult) | Deluxe | +20% active-skill damage multiplier |
+| More Spirits (多一隻) | Legendary | +0.8 summons per stack on average; fractional bonus rounds randomly for vortex jiangshi and stove-turret beams |
+
+### 麻雀大砲 — MAHJONG CANNON
+
+Unlock: **Level 9**. Gear bonus: +25% critical damage. Base ailment: **Stun, 40%**.
+
+| Card | Rarity | Effect |
+| --- | --- | --- |
+| 麻雀大砲 (Mahjong Cannon) | Legendary | Unlocks Mahjong Cannon and activates its gear bonus |
+| Weighted Tiles (麻雀加重) | Deluxe | +24% Mahjong Cannon damage |
+| Dealing Dealer (自摸手速) | Street | Mahjong Cannon fires 20% faster |
+| 麻雀大砲 精進 (Skill Mastery) | Deluxe | Tactical skills cool down 16% faster |
+| 麻雀大砲 開刃 (Base Damage) | Deluxe | +6.4 base damage to primary attacks and skills |
+| 麻雀大砲 調校 (Skill Mult) | Deluxe | +20% active-skill damage multiplier |
+| Extra Round (多射一發) | Legendary | +0.8 projectile per stack on average; fractional bonus rounds randomly per volley. Projectile-family card |
+| Through & Through (一穿到底) | Legendary | +0.8 pierce per stack on average; fractional bonus rounds randomly per projectile. Projectile-family card |
+
+### 奪命拖鞋 — LEGENDARY SLIPPER
+
+Unlock: **Level 12**. Gear bonus: +8% move speed and +20 max HP. Base ailment: **Fear, 35%**.
+
+| Card | Rarity | Effect |
+| --- | --- | --- |
+| 奪命拖鞋 (Legendary Slipper) | Legendary | Unlocks Legendary Slipper and activates its gear bonus |
+| Grippy Soles (拖鞋加鞋帶) | Deluxe | +24% Legendary Slipper damage |
+| Slipper Toss (掟拖鞋) | Street | Legendary Slipper hurls 20% faster |
+| 奪命拖鞋 精進 (Skill Mastery) | Deluxe | Tactical skills cool down 16% faster |
+| 奪命拖鞋 開刃 (Base Damage) | Deluxe | +10.4 base damage to primary attacks and skills |
+| 奪命拖鞋 調校 (Skill Mult) | Deluxe | +20% active-skill damage multiplier |
+| Extra Round (多射一發) | Legendary | +0.8 projectile per stack on average; fractional bonus rounds randomly per volley. Projectile-family card |
+| Through & Through (一穿到底) | Legendary | +0.8 pierce per stack on average; fractional bonus rounds randomly per projectile. Projectile-family card |
+
+### 摺凳 — FOLDING STOOL
+
+Unlock: **Level 15**. Gear bonus: +40 max HP, +6% armor, and +1 HP/s regeneration. Base ailment: **Crush, 40%**.
+
+| Card | Rarity | Effect |
+| --- | --- | --- |
+| 摺凳 (Folding Stool) | Legendary | Unlocks Folding Stool and activates its gear bonus |
+| Reinforced Hinges (摺凳加固) | Deluxe | +24% Folding Stool damage |
+| Stall Rhythm (檔主手速) | Street | Folding Stool swings 20% faster |
+| 摺凳 精進 (Skill Mastery) | Deluxe | Tactical skills cool down 16% faster |
+| 摺凳 開刃 (Base Damage) | Deluxe | +16 base damage to primary attacks and skills |
+| 摺凳 調校 (Skill Mult) | Deluxe | +20% active-skill damage multiplier |
+
+### 老牛牛肉刀 — OLD OX CLEAVER
+
+Unlock: **Level 18**. Gear bonus: +30 max HP, +15% critical damage, and +1 HP/s regeneration. Base ailment: **Bleed, 100%**.
+
+| Card | Rarity | Effect |
+| --- | --- | --- |
+| 老牛牛肉刀 (Old Ox Cleaver) | Legendary | Unlocks Old Ox Cleaver and activates its gear bonus |
+| Honed Old Ox (老牛開刃) | Deluxe | +24% Old Ox Cleaver damage |
+| Carnival Hands (牛肉刀手) | Street | Old Ox Cleaver chops 20% faster |
+| 老牛牛肉刀 精進 (Skill Mastery) | Deluxe | Tactical skills cool down 16% faster |
+| 老牛牛肉刀 開刃 (Base Damage) | Deluxe | +8 base damage to primary attacks and skills |
+| 老牛牛肉刀 調校 (Skill Mult) | Deluxe | +20% active-skill damage multiplier |
+
+### 爆樽 — SHATTERED BOTTLE
+
+Unlock: **Level 21**. Gear bonus: +7% attack speed, +3% move speed, +1 shield, and +15% drop rate. No base ailment.
+
+| Card | Rarity | Effect |
+| --- | --- | --- |
+| 爆樽 (Shattered Bottle) | Legendary | Unlocks Shattered Bottle and activates its gear bonus |
+| Pressure Grade (爆樽增壓) | Deluxe | +24% Shattered Bottle damage |
+| Shake & Bake (拉搖汽水) | Street | Shattered Bottle jabs 20% faster |
+| 爆樽 精進 (Skill Mastery) | Deluxe | Tactical skills cool down 16% faster |
+| 爆樽 開刃 (Base Damage) | Deluxe | +3.2 base damage to primary attacks and skills |
+| 爆樽 調校 (Skill Mult) | Deluxe | +20% active-skill damage multiplier |
+| Extra Round (多射一發) | Legendary | +0.8 projectile per stack on average; fractional bonus rounds randomly per volley. Projectile-family card |
+| Through & Through (一穿到底) | Legendary | +0.8 pierce per stack on average; fractional bonus rounds randomly per projectile. Projectile-family card |
+
+### 雞毛掃 — FEATHER DUSTER
+
+Unlock: **Level 24**. Gear bonus: +25% magnet, +4% move speed, and +1 HP/s regeneration. Base ailment: **Poison, 100%**.
+
+| Card | Rarity | Effect |
+| --- | --- | --- |
+| 雞毛掃 (Feather Duster) | Legendary | Unlocks Feather Duster and activates its gear bonus |
+| Fluff Reload (雞毛補充) | Deluxe | +24% Feather Duster damage |
+| Dust Twirl (掃骨spin) | Street | Feather Duster snaps 20% faster |
+| 雞毛掃 精進 (Skill Mastery) | Deluxe | Tactical skills cool down 16% faster |
+| 雞毛掃 開刃 (Base Damage) | Deluxe | +8.8 base damage to primary attacks and skills |
+| 雞毛掃 調校 (Skill Mult) | Deluxe | +20% active-skill damage multiplier |

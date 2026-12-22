@@ -1,0 +1,212 @@
+/* ============================================================
+   PARTICLES — pooled comic VFX: sparks, confetti, damage numbers,
+   starburst callouts, shockwave rings, glass, smoke, steam,
+   joss paper, dash afterimages. Puddles live on G.puddles.
+   ============================================================ */
+import { Pool, TAU, rand, randi, pick, clamp, getViewBounds, inView } from './engine.js';
+
+const P = [];
+const pool = new Pool(() => ({ alive: false }), 900);
+
+function base() { return pool.get() || null; }
+function kill(p) { p.alive = false; }
+
+export const Particles = {
+  reset() { pool.clear(); P.length = 0; },
+
+  _add(o) { const p = base(); if (!p) return null; Object.assign(p, o); p.t = 0; p.alive = true; P.push(p); return p; },
+
+  sparks(x, y, color, n = 6, spd = 260, layer = 1) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(TAU), v = rand(spd * 0.4, spd);
+      this._add({ type: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 300, life: rand(0.2, 0.45), size: rand(2, 4.5), color, rot: a, vrot: 0, layer });
+    }
+  },
+  confetti(x, y, n = 10) {
+    const cols = ['#ff2a85', '#ffc400', '#00e5ff', '#00e676', '#ff1744', '#fdf6e3'];
+    for (let i = 0; i < n; i++) {
+      const a = rand(TAU), v = rand(90, 320);
+      this._add({ type: 'confetti', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 160, g: 520, life: rand(0.6, 1.1), size: rand(3.5, 7), color: pick(cols), rot: rand(TAU), vrot: rand(-9, 9), layer: 1 });
+    }
+  },
+  dnum(x, y, txt, color = '#fff', big = false) {
+    this._add({ type: 'dnum', x: x + rand(-8, 8), y: y - 10, vx: rand(-30, 30), vy: big ? -230 : -170, g: 460, life: 0.85, size: big ? 24 : 17, color, rot: rand(-0.14, 0.14), txt, layer: 1 });
+  },
+  callout() {
+    // In-world effect labels are intentionally disabled.
+  },
+  ring(x, y, color, maxR = 90, w = 7, layer = 0) {
+    this._add({ type: 'ring', x, y, vx: 0, vy: 0, g: 0, life: 0.42, size: w, color, maxR, layer });
+  },
+  glass(x, y, n = 8) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(TAU), v = rand(140, 420);
+      this._add({ type: 'glass', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 90, g: 720, life: rand(0.3, 0.6), size: rand(3, 6), color: pick(['#9ff4ff', '#d8fbff', '#5fd7ef']), rot: rand(TAU), vrot: rand(-14, 14), layer: 1 });
+    }
+  },
+  /* rising soda-foam bubbles — the fizz signature for cork booms & Fizz Overdrive */
+  fizz(x, y, n = 8) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(TAU), v = rand(30, 160);
+      this._add({ type: 'fizz', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 50, g: -70, life: rand(0.4, 0.85), size: rand(1.8, 3.8), color: pick(['#b8ffd9', '#7dffb8', '#eafff2']), rot: rand(TAU), vrot: 0, layer: 1 });
+    }
+  },
+  smoke(x, y, n = 4, color = 'rgba(120,110,140,0.5)') {
+    for (let i = 0; i < n; i++) this._add({ type: 'smoke', x: x + rand(-9, 9), y: y + rand(-9, 9), vx: rand(-26, 26), vy: rand(-52, -14), g: -20, life: rand(0.5, 1.0), size: rand(7, 15), color, layer: 1 });
+  },
+  steam(x, y, n = 3) {
+    for (let i = 0; i < n; i++) this._add({ type: 'smoke', x: x + rand(-6, 6), y: y + rand(-4, 4), vx: rand(-14, 14), vy: rand(-70, -34), g: -30, life: rand(0.4, 0.8), size: rand(5, 10), color: 'rgba(255,255,255,0.55)', layer: 1 });
+  },
+  paper(x, y, n = 5) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(TAU), v = rand(60, 240);
+      this._add({ type: 'paper', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, g: 260, life: rand(0.6, 1.2), size: rand(5, 9), color: pick(['#ffd54a', '#ffb300', '#ffe9a0']), rot: rand(TAU), vrot: rand(-7, 7), layer: 1 });
+    }
+  },
+  after(x, y, ang) {
+    this._add({ type: 'after', x, y, vx: 0, vy: 0, g: 0, life: 0.32, size: 1, rot: ang, layer: 1 });
+  },
+
+  syrup(G, x, y) {
+    if (G.puddles.length > 40) G.puddles.shift();
+    G.puddles.push({ x, y, r: rand(38, 50), t: 0, life: 4.2 });
+  },
+
+  update(G, dt) {
+    // puddles
+    for (let i = G.puddles.length - 1; i >= 0; i--) {
+      const pd = G.puddles[i]; pd.t += dt;
+      if (pd.t >= pd.life) G.puddles.splice(i, 1);
+    }
+    for (const p of P) {
+      if (!p.alive) continue;
+      p.t += dt;
+      if (p.t >= p.life) { kill(p); continue; }
+      p.vy += p.g * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      p.rot += p.vrot * dt;
+      if (p.type === 'paper') { p.vx += Math.sin(p.t * 9 + p.rot) * 30 * dt; }
+      if (p.type === 'fizz') { p.vx += Math.sin(p.t * 12 + p.rot) * 26 * dt; } // foam wobble
+    }
+    pool.sweep();
+    let w = 0; for (let i = 0; i < P.length; i++) if (P[i].alive) P[w++] = P[i]; P.length = w;
+  },
+
+  draw(ctx, G, layer) {
+    const bounds = getViewBounds(G, 72);
+    if (layer === 0) {
+      this._drawGround(ctx, G, bounds);
+      return;
+    }
+    for (const p of P) {
+      if (!p.alive || p.layer !== 1) continue;
+      const r = p.type === 'ring' ? p.maxR : p.size;
+      if (!inView(p.x, p.y, r + 48, bounds)) continue;
+      const k = p.t / p.life;
+      switch (p.type) {
+        case 'spark': {
+          ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+          ctx.globalAlpha = 1 - k;
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.size, -p.size * 0.35, p.size * 2.4, p.size * 0.7);
+          ctx.restore(); break;
+        }
+        case 'confetti': case 'paper': {
+          ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+          ctx.globalAlpha = k > 0.75 ? (1 - k) * 4 : 1;
+          const sq = Math.abs(Math.sin(p.t * 12 + p.rot));
+          ctx.fillStyle = p.color;
+          ctx.strokeStyle = '#120d1d'; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.rect(-p.size / 2, -p.size * 0.35 * (0.4 + sq * 0.6), p.size, p.size * 0.7 * (0.4 + sq * 0.6));
+          ctx.fill(); ctx.stroke();
+          ctx.restore(); break;
+        }
+        case 'glass': {
+          ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+          ctx.globalAlpha = 1 - k;
+          // ink-edged shard with a travelling glint — reads as GLASS, not smoke
+          ctx.fillStyle = p.color;
+          ctx.beginPath(); ctx.moveTo(0, -p.size); ctx.lineTo(p.size * 0.7, p.size * 0.6); ctx.lineTo(-p.size * 0.7, p.size * 0.4); ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = 'rgba(18,13,29,0.6)'; ctx.lineWidth = 1.3; ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(-p.size * 0.18, -p.size * 0.42); ctx.lineTo(p.size * 0.26, p.size * 0.22); ctx.stroke();
+          ctx.restore(); break;
+        }
+        case 'fizz': {
+          ctx.save(); ctx.translate(p.x, p.y);
+          ctx.globalAlpha = (1 - k) * 0.92;
+          ctx.fillStyle = p.color;
+          ctx.beginPath(); ctx.arc(0, 0, p.size * (0.6 + k * 0.9), 0, TAU); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.85)';
+          ctx.beginPath(); ctx.arc(-p.size * 0.3, -p.size * 0.32, p.size * 0.3, 0, TAU); ctx.fill();
+          ctx.restore(); break;
+        }
+        case 'smoke': {
+          ctx.save(); ctx.globalAlpha = (1 - k) * 0.8;
+          ctx.fillStyle = p.color;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (0.7 + k * 0.9), 0, TAU); ctx.fill();
+          ctx.restore(); break;
+        }
+        case 'after': {
+          ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+          ctx.globalAlpha = (1 - k) * 0.5;
+          ctx.fillStyle = k < 0.5 ? '#00e5ff' : '#ff2a85';
+          roundCapsule(ctx, 0, 0, 13, 17); ctx.fill();
+          ctx.restore(); break;
+        }
+        case 'dnum': this._drawDnum(ctx, p, k); break;
+      }
+    }
+    ctx.globalAlpha = 1;
+  },
+
+  _drawGround(ctx, G, bounds) {
+    // syrup puddles
+    for (const pd of G.puddles) {
+      if (!inView(pd.x, pd.y, pd.r, bounds)) continue;
+      const k = pd.t / pd.life;
+      const r = pd.r * (k < 0.12 ? k / 0.12 : 1);
+      ctx.save(); ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 * 0.75 : 0.75;
+      ctx.fillStyle = '#8a4d16';
+      ctx.beginPath(); ctx.ellipse(pd.x, pd.y, r, r * 0.62, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#b06a1e';
+      ctx.beginPath(); ctx.ellipse(pd.x - r * 0.15, pd.y - r * 0.1, r * 0.66, r * 0.4, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,220,140,0.5)';
+      ctx.beginPath(); ctx.ellipse(pd.x - r * 0.3, pd.y - r * 0.24, r * 0.2, r * 0.09, -0.4, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+    // rings
+    for (const p of P) {
+      if (!p.alive || p.layer !== 0 || p.type !== 'ring' || !inView(p.x, p.y, p.maxR, bounds)) continue;
+      const k = p.t / p.life;
+      const r = p.maxR * (0.25 + 0.75 * (1 - Math.pow(1 - k, 2.2)));
+      ctx.save(); ctx.globalAlpha = 1 - k;
+      ctx.strokeStyle = p.color; ctx.lineWidth = p.size * (1 - k * 0.7);
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, r, r * 0.72, 0, 0, TAU); ctx.stroke();
+      ctx.restore();
+    }
+  },
+
+  _drawDnum(ctx, p, k) {
+    const pop = p.t < 0.13 ? 1.6 - (p.t / 0.13) * 0.6 : 1;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+    ctx.scale(pop, pop);
+    ctx.globalAlpha = k > 0.65 ? (1 - k) / 0.35 : 1;
+    ctx.font = `700 ${p.size}px Fredoka, "Trebuchet MS", sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = p.size * 0.34; ctx.lineJoin = 'round'; ctx.strokeStyle = '#120d1d';
+    ctx.strokeText(p.txt, 0, 0);
+    ctx.fillStyle = p.color; ctx.fillText(p.txt, 0, 0);
+    ctx.restore();
+  },
+
+};
+
+function roundCapsule(ctx, x, y, w, h) {
+  ctx.beginPath();
+  ctx.moveTo(x - w, y - h * 0.2);
+  ctx.arc(x, y - h * 0.2, w, Math.PI, 0);
+  ctx.lineTo(x + w, y + h * 0.4);
+  ctx.arc(x, y + h * 0.4, w, 0, Math.PI);
+  ctx.closePath();
+}
