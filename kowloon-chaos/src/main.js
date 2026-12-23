@@ -24,6 +24,7 @@ const G = {
   vortex: null, stove: null, wall: null, cages: [], orb: { ang: 0 },
   primaryFx: [], // live per-weapon melee animation objects (weapons.js choreography bank)
   boss: null, dir: { spawnT: 1.2, nextBoss: 120, bossCount: 0 },
+  bossDuo: null, bossIntro: null, bossIntroT: 0,
   stats: null, wrate: [1, 1, 1, 1], wlv: [1, 1, 1, 1], wsk: null,
   wbase: null, wsm: null, // per-weapon flat Base Damage · Active Skill Damage Multiplier
   belt: [0], // equipped weapon slots (max 4) — weapon indices into WEAPONS
@@ -63,6 +64,7 @@ function reset() {
   G.enemies.length = 0; G.pickups.length = 0; G.minions.length = 0;
   G.puddles.length = 0; G.ebeams.length = 0; G.cages.length = 0;
   G.vortex = null; G.stove = null; G.wall = null; G.boss = null;
+  G.bossDuo = null; G.bossIntro = null; G.bossIntroT = 0;
   G.stats = {
     lv: 1, dmg: CFG.stats.dmg, rate: CFG.stats.rate, spd: CFG.stats.spd,
     magnet: CFG.stats.magnet, maxShield: CFG.stats.maxShield, regen: CFG.stats.regen,
@@ -662,6 +664,7 @@ function tick(dt) {
       break;
     case 'play': {
       G.time += dt;
+      if (G.bossIntroT > 0) G.bossIntroT -= dt;
       E.updateDirector(G, dt);
       updatePlayer(dt);
       W.update(G, dt);

@@ -1,9 +1,15 @@
 /* ============================================================
-   ENEMIES — HK cartoon foes + 2-minute bosses + wave director
+   ENEMIES — HK cartoon foes + milestone bosses + wave director
    lantern / cooker swarmers · shutter-golem & scaffold bulwarks ·
-   neon-sign snipers · 紅VAN霸王 & 点心皇 mini-bosses
+   neon-sign snipers · 古惑仔 knife gangster · Teslun EV rammer ·
+   白卡佬 shirt-swinging man · 野豬 boar charger
+   Bosses: 紅VAN霸王 · 点心皇 · 何伯&屯門娜娜 dance duo · 成龍-style
+   太極拳 action master. Every telegraphed attack resolves damage from
+   the SAME phase/angle transform its renderer draws from (see the
+   per-type updateX functions), and publishes `e.atkDbg` descriptors
+   the F3 debug overlay draws — visual-to-hitbox sync is verifiable.
    ============================================================ */
-import { TAU, clamp, rand, randi, pick, dist, dist2, angDiff, rollFractionalCount, Pool } from './engine.js';
+import { TAU, clamp, lerp, rand, randi, pick, dist, dist2, angDiff, rollFractionalCount, Pool } from './engine.js';
 import { CFG } from './config.js';
 import { Particles } from './particles.js';
 import W from './weapons.js';
@@ -24,8 +30,16 @@ const DEFS = {
   golem:    { r: 30, hp: 175, spd: [46, 58],   dmg: 14, xp: 5, kb: 90,  shield: true },
   scaffold: { r: 44, hp: 480, spd: [38, 48],   dmg: 20, xp: 9, kb: 26,  shield: true, brute: true },
   spirit:   { r: 26, hp: 78,  spd: [66, 80],   dmg: 12, xp: 6, kb: 140 },
+  /* --- sprint roster: telegraph → active → recovery state machines --- */
+  gangster: { r: 18, hp: 54,  spd: [108, 128], dmg: 8,  xp: 3, kb: 160 },
+  teslun:   { r: 34, hp: 96,  spd: [92, 104],  dmg: 16, xp: 5, kb: 120 },
+  shirtman: { r: 17, hp: 62,  spd: [96, 118],  dmg: 9,  xp: 4, kb: 150 },
+  boar:     { r: 24, hp: 135, spd: [72, 90],   dmg: 14, xp: 7, kb: 110, brute: true },
   bossvan:  { r: 64, hp: 2400, spd: 170, dmg: 26, xp: 80, kb: 10, brute: true, boss: true },
   bossdimsum: { r: 76, hp: 2900, spd: 55, dmg: 18, xp: 95, kb: 10, brute: true, boss: true },
+  bossho:   { r: 34, hp: 2300, spd: 92, dmg: 20, xp: 120, kb: 10, brute: true, boss: true },
+  bossnana: { r: 30, hp: 2100, spd: 96, dmg: 16, xp: 110, kb: 10, brute: true, boss: true },
+  bossjacky:{ r: 30, hp: 3400, spd: 128, dmg: 20, xp: 160, kb: 10, brute: true, boss: true },
   jiangshi: { r: 15, hp: 70, spd: 150, dmg: 14, xp: 0, kb: 150 },
 };
 
@@ -48,6 +62,7 @@ export function spawnEnemy(G, type, x, y, opts = {}) {
     poisonT: 0, poisonDps: 0, poisonAcc: 0, poisonLabelT: 0, fearT: 0, curseT: 0, curseMul: 1,
     armorBreak: false, elite: !!elite, seed: rand(100),
     phase: 'move', phT: 0, aim: 0, charge: null, hopT: rand(TAU),
+    atkCd: rand(0.6, 1.4), tickT: 0, sweepHit: false, atkDbg: null,
   };
   e.maxHp = e.hp;
   G.enemies.push(e);
@@ -62,6 +77,11 @@ function weightedType(G) {
   if (t > 50) w.push(['golem', t < 130 ? 1.2 : 1.6]);
   if (t > 130) w.push(['spirit', 1 + (t > 210 ? 0.2 : 0)]);
   if (t > 210) w.push(['scaffold', 1]);
+  /* Sprint roster — staggered unlock so the street layer builds up. */
+  if (t > 70) w.push(['gangster', t < 140 ? 1.1 : 1.5]);
+  if (t > 100) w.push(['teslun', t < 170 ? 0.8 : 1.2]);
+  if (t > 150) w.push(['shirtman', t < 220 ? 0.9 : 1.3]);
+  if (t > 190) w.push(['boar', t < 260 ? 0.85 : 1.25]);
   let tot = 0; for (const q of w) tot += q[1];
   let r = Math.random() * tot;
   for (const q of w) { r -= q[1]; if (r <= 0) return q[0]; }
@@ -90,18 +110,76 @@ export function updateDirector(G, dt) {
       spawnEnemy(G, weightedType(G), pos.x + rand(-30, 30), pos.y + rand(-30, 30));
     }
   }
-  // 2-minute bosses
+  /* Milestone boss rotation — every bossEvery seconds, cycling the boss
+     table: 紅VAN霸王 → 点心皇 → 何伯&屯門娜娜 (duo) → 太極拳 action master. */
   if (G.time >= dir.nextBoss && !G.boss) {
-    const type = (dir.bossCount % 2 === 0) ? 'bossvan' : 'bossdimsum';
+    const seq = ['bossvan', 'bossdimsum', 'duo', 'bossjacky'];
+    const kind = seq[dir.bossCount % seq.length];
     const pos = ringPos(G);
-    const e = spawnEnemy(G, type, pos.x, pos.y, { hpMul: 1 + dir.bossCount * EN.bossHpStep });
+    const hpMul = 1 + dir.bossCount * EN.bossHpStep;
     dir.bossCount++; dir.nextBoss += EN.bossEvery;
-    G.boss = e;
-    A.sfx('bossroar'); G.cam.addShake(16); G.cam.addPunch(0.09);
-    G.flashT = 0.4; G.flashCol = '#ff1744'; // danger wash — a king has entered the market
-    Particles.callout(e.x, e.y - e.r - 30, type === 'bossvan' ? '紅VAN霸王!' : '點心皇!', type === 'bossvan' ? '#ff1744' : '#ffc400');
+    const META = {
+      bossvan: ['紅VAN霸王', 'TURBO RED MINIBUS', '#ff1744'],
+      bossdimsum: ['點心皇', 'KING OF DIM SUM', '#ffc400'],
+      duo: ['何伯 & 屯門娜娜', 'PLAZA DANCE DUO', '#ff2a85'],
+      bossjacky: ['Jackie Chan', 'MASTER OF KUNG FU', '#00e5ff'],
+    };
+    if (kind === 'duo') {
+      const ho = spawnEnemy(G, 'bossho', pos.x - 80, pos.y, { hpMul });
+      const na = spawnEnemy(G, 'bossnana', pos.x + 80, pos.y, { hpMul });
+      if (ho && na) {
+        G.boss = ho;
+        G.bossDuo = { a: ho, b: na };
+        G.bossIntro = { cn: META.duo[0], en: META.duo[1], col: META.duo[2] };
+        G.bossIntroT = 3.2;
+        bossIntroFx(G, ho); bossIntroFx(G, na);
+        A.sfx('bossroar');
+        sfxThrottle.t -= dt;
+        return;
+      }
+    }
+    const e = spawnEnemy(G, kind, pos.x, pos.y, { hpMul });
+    if (e) {
+      G.boss = e;
+      G.bossIntro = { cn: META[kind][0], en: META[kind][1], col: META[kind][2] };
+      G.bossIntroT = 3.2;
+      bossIntroFx(G, e);
+    }
   }
   sfxThrottle.t -= dt;
+}
+
+/* Boss entrance cue — shockwave rings, smoke plume, danger wash. Shake
+   and the red wash layer once per call, so a duo's twin entrances chain
+   into one dramatic double-take. */
+function bossIntroFx(G, e) {
+  G.cam.addShake(16); G.cam.addPunch(0.09);
+  G.flashT = 0.45; G.flashCol = '#ff1744'; // danger wash — royalty has entered the market
+  Particles.ring(e.x, e.y, '#ff1744', 160, 10);
+  Particles.ring(e.x, e.y, '#ffc400', 100, 6);
+  Particles.smoke(e.x, e.y, 6);
+}
+
+/* Boss health-bar descriptor for the HUD — the duo reports AGGREGATE
+   HP across both members (name flips to the survivor's "FINAL ACT"
+   once one drops). Single bosses map through the meta table. */
+export function bossBarInfo(G) {
+  const b = G.boss;
+  if (!b || b.hp <= 0) return null;
+  if (G.bossDuo) {
+    const m = G.bossDuo;
+    const both = m.a.hp > 0 && m.b.hp > 0;
+    const hp = Math.max(0, m.a.hp) + Math.max(0, m.b.hp);
+    const name = both ? '何伯 & 屯門娜娜 · PLAZA DANCE DUO'
+      : m.a.hp > 0 ? '何伯 · FINAL ACT' : '屯門娜娜 · FINAL ACT';
+    return { key: 'duo', name, frac: hp / (m.a.maxHp + m.b.maxHp) };
+  }
+  const meta = {
+    bossvan: '紅VAN霸王 · TURBO RED MINIBUS',
+    bossdimsum: '点心皇 · KING OF DIM SUM',
+    bossjacky: 'Jackie Chan · MASTER OF KUNG FU',
+  };
+  return { key: b.type, name: meta[b.type] || b.type, frac: b.hp / b.maxHp };
 }
 
 /* ---------------- damage ---------------- */
@@ -235,6 +313,20 @@ function killEnemy(G, e, opt) {
     dropPickups(G, e, e.xp);
     // lucky red treasure chest
     G.pickups.push({ kind: 'chest', x: e.x + rand(-20, 20), y: e.y + rand(-20, 20), vx: 0, vy: 0, seed: rand(10), t: 0, magnet: false });
+    /* Duo boss bookkeeping — EACH member drops its own chest, and the
+       fight continues until the last one drops: the survivor inherits
+       G.boss (and the bar flips to their "FINAL ACT" name) with an
+       encore roar. */
+    if (G.bossDuo) {
+      const m = G.bossDuo;
+      if (m.a.hp > 0 || m.b.hp > 0) {
+        G.boss = m.a.hp > 0 ? m.a : m.b;
+        A.sfx('bossroar');
+        G.flashT = 0.4; G.flashCol = '#ff1744';
+        return;
+      }
+      G.bossDuo = null;
+    }
     G.boss = null;
     A.sfx('chest');
     return;
@@ -388,6 +480,13 @@ export function update(G, dt) {
         case 'spirit': updateSpirit(G, e, dt, d); break;
         case 'bossvan': updateVan(G, e, dt, d); break;
         case 'bossdimsum': updateDimsum(G, e, dt, d); break;
+        case 'gangster': updateGangster(G, e, dt, d); break;
+        case 'teslun': updateTeslun(G, e, dt, d); break;
+        case 'shirtman': updateShirtman(G, e, dt, d); break;
+        case 'boar': updateBoar(G, e, dt, d); break;
+        case 'bossho': updateHo(G, e, dt, d); break;
+        case 'bossnana': updateNana(G, e, dt, d); break;
+        case 'bossjacky': updateJacky(G, e, dt, d); break;
       }
       e.spd = _sp;
       e.x += e.vx * dt; e.y += e.vy * dt;
@@ -537,6 +636,600 @@ function updateDimsum(G, e, dt, d) {
   }
 }
 
+/* ============================================================
+   SPRINT AI — telegraph → active → recovery state machines.
+   Contract: damage resolves ONLY inside the active window, from the
+   same angle/phase values the renderer draws, and each active frame
+   publishes an `e.atkDbg` descriptor the F3 overlay paints — so a
+   hitbox can never bite during wind-up or recovery, and every
+   collision is visually auditable.
+   ============================================================ */
+
+/* Enemy-side swept-band resolver (mirror of the player's cleaver sweep):
+   the attack crosses an angular band [lo, hi] around (x, y) this frame;
+   the player is struck once per attack (`e.sweepHit`) when the band —
+   padded by the player's angular size — covers their bearing. */
+function enemySweepBand(G, e, x, y, rI, rO, lo, hi) {
+  if (e.sweepHit) return;
+  const p = G.player;
+  const dx = p.x - x, dy = p.y - y;
+  const dd = Math.hypot(dx, dy);
+  if (dd + p.r < rI || dd - p.r > rO) return;
+  const ea = Math.atan2(dy, dx);
+  const aw = Math.asin(Math.min(1, p.r / Math.max(dd, 1)));
+  const mid = (lo + hi) / 2, half = (hi - lo) / 2 + 0.03;
+  if (Math.abs(angDiff(mid, ea)) <= half + aw) {
+    e.sweepHit = true;
+    G.hurt(e.dmg, true);
+    Particles.sparks(p.x, p.y - 6, '#dfe6ee', 4, 220);
+    G.cam.addShake(4);
+  }
+}
+
+/* Straight-line charge telegraph — pulsing red/orange lane ahead of the
+   attacker, drawn under the body from the SAME aim + length the charge
+   commit uses (drawTeslun / drawBoar read these constants). */
+export const CHARGE_TELE = { len: 700, w: 30 };
+
+/* 古惑仔 street gangster — closes distance, locks aim, flashes the
+   butterfly knife, then cuts a 1.7-rad arc with a swept band hitbox. */
+function updateGangster(G, e, dt, d) {
+  const p = G.player;
+  e.atkCd -= dt; e.phT -= dt;
+  switch (e.phase) {
+    case 'move': {
+      e.vx = Math.cos(e.facing) * e.spd; e.vy = Math.sin(e.facing) * e.spd;
+      if (d < 96 && e.atkCd <= 0) { e.phase = 'tele'; e.phT = 0.5; e.aim = e.facing; e.sweepHit = false; }
+      break;
+    }
+    case 'tele': {
+      // wind-up glint — aim tracks hard early, locks near commit
+      e.vx *= 0.8; e.vy *= 0.8;
+      e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 5 * dt;
+      if (Math.random() < dt * 16) Particles.sparks(e.x + Math.cos(e.aim) * 26, e.y - 8 + Math.sin(e.aim) * 10, '#e8f4ff', 1, 110);
+      if (e.phT <= 0) { e.phase = 'slash'; e.phT = 0.24; e.sweepHit = false; A.sfx('knifeslash'); }
+      break;
+    }
+    case 'slash': {
+      // ACTIVE — step-in lunge while the blade sweeps aim ±0.85 rad
+      e.vx = Math.cos(e.aim) * 270; e.vy = Math.sin(e.aim) * 270;
+      const k = 1 - e.phT / 0.24;
+      const lo = e.aim - 0.85 + 1.7 * Math.max(0, k - dt / 0.24);
+      const hi = e.aim - 0.85 + 1.7 * k;
+      e.atkDbg = { kind: 'arc', x: e.x, y: e.y, rI: 24, rO: 96, lo, hi };
+      enemySweepBand(G, e, e.x, e.y, 24, 96, lo, hi);
+      if (e.phT <= 0) { e.phase = 'rec'; e.phT = 0.5; }
+      break;
+    }
+    default: { // rec — blade returns to the side
+      e.vx *= 0.85; e.vy *= 0.85; e.atkDbg = null;
+      if (e.phT <= 0) { e.phase = 'move'; e.atkCd = rand(1.3, 2.1); }
+    }
+  }
+}
+
+/* Teslun electric sedan — rev-up with flashing headlights and a ground
+   lane telegraph, then a committed linear ram until wall or timeout. */
+function updateTeslun(G, e, dt, d) {
+  const p = G.player;
+  e.atkCd -= dt; e.phT -= dt;
+  switch (e.phase) {
+    case 'move': {
+      e.vx = Math.cos(e.facing) * e.spd; e.vy = Math.sin(e.facing) * e.spd;
+      if (Math.random() < dt * 6) Particles.smoke(e.x - Math.cos(e.facing) * e.r, e.y + 18, 1);
+      if (d < 720 && e.atkCd <= 0) { e.phase = 'tele'; e.phT = 0.85; e.aim = e.facing; e.sweepHit = false; A.sfx('evrev'); }
+      break;
+    }
+    case 'tele': {
+      // headlights flash, lane telegraph paints along the locked aim
+      e.vx = 0; e.vy = 0;
+      e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 3.2 * dt;
+      if (Math.random() < 0.4) Particles.smoke(e.x + rand(-e.r, e.r), e.y + 20, 1);
+      e.atkDbg = { kind: 'lane', x: e.x, y: e.y, ang: e.aim, len: CHARGE_TELE.len, w: CHARGE_TELE.w };
+      if (e.phT <= 0) { e.phase = 'run'; e.phT = 1.5; A.sfx('dash'); }
+      break;
+    }
+    case 'run': {
+      // ACTIVE ram — 740 px/s linear sprint, skid + spark trail
+      e.vx = Math.cos(e.aim) * 740; e.vy = Math.sin(e.aim) * 740;
+      e.atkDbg = null;
+      if (Math.random() < dt * 40) Particles.smoke(e.x - Math.cos(e.aim) * e.r, e.y + 20, 1);
+      if (Math.random() < dt * 22) Particles.sparks(e.x + rand(-26, 26), e.y + 24, '#9ff4ff', 1, 200);
+      if (dist(e.x, e.y, p.x, p.y) < e.r + 16 && e.hitCd <= 0 && p.dashT <= 0 && p.iframe <= 0) {
+        e.hitCd = 0.8;
+        G.hurt(e.dmg, true);
+        p.vx += Math.cos(e.aim) * 520; p.vy += Math.sin(e.aim) * 520;
+        e.phase = 'rec'; e.phT = 0.7;
+        break;
+      }
+      if (e.x <= 70 || e.x >= 3530 || e.y <= 70 || e.y >= 2630 || e.phT <= 0) {
+        e.phase = 'rec'; e.phT = 0.7;
+        if (e.x <= 70 || e.x >= 3530 || e.y <= 70 || e.y >= 2630) {
+          A.sfx('boom'); G.cam.addShake(9);
+          Particles.ring(e.x, e.y + 14, '#9ff4ff', 100, 7);
+        }
+      }
+      break;
+    }
+    default: { // rec — decelerating coast
+      e.vx *= 0.86; e.vy *= 0.86; e.atkDbg = null;
+      if (e.phT <= 0) { e.phase = 'move'; e.atkCd = e.hp < e.maxHp * 0.5 ? rand(1.5, 2.3) : rand(2.4, 3.6); }
+    }
+  }
+}
+
+/* 白卡佬 shirt-swinging man — erratic gait, dual threat: overhead shirt
+   WHIP sweep at close range, three-droplet SPIT arc at mid range. */
+function updateShirtman(G, e, dt, d) {
+  const p = G.player;
+  e.atkCd -= dt; e.phT -= dt;
+  switch (e.phase) {
+    case 'move': {
+      // erratic gait: layered sine wobble + frantic speed pump
+      const wob = Math.sin(G.time * 6.3 + e.seed * 9) * 0.75 + Math.sin(G.time * 11.7 + e.seed * 5) * 0.35;
+      const a = e.facing + wob;
+      const pump = 0.55 + 0.75 * Math.abs(Math.sin(G.time * 7.4 + e.seed * 3));
+      e.vx = Math.cos(a) * e.spd * pump; e.vy = Math.sin(a) * e.spd * pump;
+      if (e.atkCd <= 0 && d < 130) { e.phase = 'wtele'; e.phT = 0.5; e.aim = e.facing; e.sweepHit = false; }
+      else if (e.atkCd <= 0 && d < 430) { e.phase = 'sptele'; e.phT = 0.55; e.aim = e.facing; }
+      break;
+    }
+    case 'wtele': {
+      // shirt raised overhead, winding like a sling
+      e.vx *= 0.8; e.vy *= 0.8;
+      e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 4 * dt;
+      if (e.phT <= 0) { e.phase = 'whip'; e.phT = 0.3; e.sweepHit = false; A.sfx('shirtwhip'); }
+      break;
+    }
+    case 'whip': {
+      // ACTIVE — shirt sweeps a 2.7-rad horizontal band, r 24→108
+      e.vx = Math.cos(e.aim) * 150; e.vy = Math.sin(e.aim) * 150;
+      const k = 1 - e.phT / 0.3;
+      const lo = e.aim - 1.35 + 2.7 * Math.max(0, k - dt / 0.3);
+      const hi = e.aim - 1.35 + 2.7 * k;
+      e.atkDbg = { kind: 'arc', x: e.x, y: e.y, rI: 22, rO: 108, lo, hi };
+      enemySweepBand(G, e, e.x, e.y, 22, 108, lo, hi);
+      if (e.phT <= 0) { e.phase = 'rec'; e.phT = 0.5; }
+      break;
+    }
+    case 'sptele': {
+      // hacking wind-up — chest swells, droplets gather
+      e.vx *= 0.75; e.vy *= 0.75;
+      e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 3.4 * dt;
+      if (Math.random() < dt * 10) Particles.fizz(e.x + Math.cos(e.aim) * 14, e.y - 14, 1);
+      if (e.phT <= 0) { e.phase = 'spit'; e.phT = 0.34; e.spitN = 0; }
+      break;
+    }
+    case 'spit': {
+      // ACTIVE — three droplets over a short fan toward the player
+      e.vx *= 0.85; e.vy *= 0.85;
+      if (e.spitN < 3 && e.phT <= 0.34 - e.spitN * 0.1) {
+        spawnSpit(G, e, e.aim + (e.spitN - 1) * 0.16);
+        e.spitN++;
+      }
+      if (e.phT <= 0) { e.phase = 'rec'; e.phT = 0.45; }
+      break;
+    }
+    default: {
+      e.vx *= 0.85; e.vy *= 0.85; e.atkDbg = null;
+      if (e.phT <= 0) { e.phase = 'move'; e.atkCd = rand(1.7, 2.7); }
+    }
+  }
+}
+
+/* Saliva droplet — hostile projectile through the weapon pool's
+   projectile system (parry-deflectable, tornado-clearable, wall-
+   swattable like siumai). */
+function spawnSpit(G, e, a) {
+  A.sfx('spit');
+  W.spawnProj({
+    kind: 'saliva', x: e.x + Math.cos(a) * 18, y: e.y - 12 + Math.sin(a) * 8,
+    vx: Math.cos(a) * 440, vy: Math.sin(a) * 440,
+    dmg: 6, life: 0.8, bounce: 0, hostile: true,
+    rot: a, vrot: 0, r: 7, z: 0, vz: 0, g: 0, seed: rand(10),
+  });
+}
+
+/* 野豬 wild boar — paws the ground under a charge-line telegraph, then
+   commits a fast knockback charge until wall or timeout. */
+function updateBoar(G, e, dt, d) {
+  const p = G.player;
+  e.atkCd -= dt; e.phT -= dt;
+  switch (e.phase) {
+    case 'move': {
+      e.vx = Math.cos(e.facing) * e.spd; e.vy = Math.sin(e.facing) * e.spd;
+      if (Math.random() < dt * 8) Particles.dust(e.x - Math.cos(e.facing) * e.r, e.y + 12, 1);
+      if (d < 640 && e.atkCd <= 0) { e.phase = 'tele'; e.phT = 0.8; e.aim = e.facing; e.sweepHit = false; A.sfx('boarpaw'); }
+      break;
+    }
+    case 'tele': {
+      // hoof-paw scrape + red/orange charge line
+      e.vx = 0; e.vy = 0;
+      e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 2.8 * dt;
+      if (Math.random() < dt * 22) Particles.dust(e.x + Math.cos(e.aim) * e.r, e.y + 14, 1);
+      e.atkDbg = { kind: 'lane', x: e.x, y: e.y, ang: e.aim, len: 680, w: 36 };
+      if (e.phT <= 0) { e.phase = 'charge'; e.phT = 1.3; A.sfx('dash'); G.cam.addShake(4); }
+      break;
+    }
+    case 'charge': {
+      // ACTIVE — 640 px/s committed sprint, dust trail, big knockback
+      e.vx = Math.cos(e.aim) * 640; e.vy = Math.sin(e.aim) * 640;
+      e.atkDbg = null;
+      if (Math.random() < dt * 36) Particles.dust(e.x - Math.cos(e.aim) * e.r, e.y + 14, 2);
+      if (dist(e.x, e.y, p.x, p.y) < e.r + 16 && e.hitCd <= 0 && p.dashT <= 0 && p.iframe <= 0) {
+        e.hitCd = 0.9;
+        G.hurt(e.dmg, true);
+        p.vx += Math.cos(e.aim) * 680; p.vy += Math.sin(e.aim) * 680;
+        Particles.crack(p.x, p.y, rand(10), 42);
+        Particles.dust(p.x, p.y, 5);
+        e.phase = 'rec'; e.phT = 0.7;
+        break;
+      }
+      if (e.x <= 70 || e.x >= 3530 || e.y <= 70 || e.y >= 2630 || e.phT <= 0) {
+        e.phase = 'rec'; e.phT = 0.75;
+        if (e.x <= 70 || e.x >= 3530 || e.y <= 70 || e.y >= 2630) {
+          A.sfx('boom'); G.cam.addShake(8);
+          Particles.dust(e.x + Math.cos(e.aim) * e.r, e.y + 12, 6);
+          Particles.ring(e.x, e.y + 12, '#c9a06a', 90, 6);
+        }
+      }
+      break;
+    }
+    default: {
+      e.vx *= 0.84; e.vy *= 0.84; e.atkDbg = null;
+      if (e.phT <= 0) { e.phase = 'move'; e.atkCd = rand(2.2, 3.4); }
+    }
+  }
+}
+
+/* ============================================================
+   BOSS AI — 何伯 & 屯門娜娜 (dance duo) + Jackie Chan (kung fu)
+   ============================================================ */
+
+/* 何伯 Uncle Ho — breakdance street performer. Grooves toward the
+   player, then chains three dance moves, each with its own telegraph:
+     flare     one-handed floor flare — spinning contact AoE ticks
+     sweep     low leg-sweep circle — the ROTATING LEG ITSELF is the
+               hitbox: damage lands on the frame it crosses the player
+     pose dash dance-pose lunge across the plaza
+   Phase 2 (<50% HP): tighter cycles, faster flare, chained dashes. */
+function updateHo(G, e, dt, d) {
+  const p = G.player;
+  e.phT -= dt; e.tickT -= dt;
+  e.hopT += dt * 6;
+  const ph2 = e.hp < e.maxHp * 0.5;
+  switch (e.phase) {
+    case 'move': {
+      const hop = 0.5 + Math.abs(Math.sin(e.hopT));
+      e.vx = Math.cos(e.facing) * e.spd * hop; e.vy = Math.sin(e.facing) * e.spd * hop;
+      if (e.phT <= 0 && d < 620) {
+        const r = Math.random();
+        e.phase = r < 0.4 ? 'flareTele' : r < 0.72 ? 'sweepTele' : 'dashTele';
+        e.phT = 0.52;
+        e.aim = e.facing;
+        e.sweepHit = false; e.tickT = 0;
+        A.sfx('whoosh');
+      } else if (e.phT <= 0) e.phT = 0.4;
+      break;
+    }
+    case 'flareTele': {
+      // crouch + foot sparkle ring paints the flare radius
+      e.vx *= 0.8; e.vy *= 0.8;
+      e.atkDbg = { kind: 'ring', x: e.x, y: e.y, r: 88 };
+      if (e.phT <= 0) { e.phase = 'flare'; e.phT = ph2 ? 2.2 : 1.7; e.tickT = 0; e.spinAng = e.spinAng || rand(TAU); A.sfx('breakspin'); }
+      break;
+    }
+    case 'flare': {
+      // ACTIVE — body spins at 13 rad/s, slowly chasing; contact ticks
+      e.spinAng += dt * 13;
+      e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 1.6 * dt;
+      e.vx = Math.cos(e.aim) * 135; e.vy = Math.sin(e.aim) * 135;
+      e.atkDbg = { kind: 'ring', x: e.x, y: e.y, r: 88 };
+      if (e.tickT <= 0) {
+        e.tickT = ph2 ? 0.38 : 0.46;
+        if (dist(e.x, e.y, p.x, p.y) < 88 + p.r && p.dashT <= 0 && p.iframe <= 0) G.hurt(e.dmg * 0.8, true);
+      }
+      if (Math.random() < dt * 24) Particles.sparks(e.x + Math.cos(e.spinAng) * 80, e.y + Math.sin(e.spinAng) * 56, '#ffd54a', 1, 180);
+      if (e.phT <= 0) { e.phase = 'rec'; e.phT = 0.6; e.atkDbg = null; }
+      break;
+    }
+    case 'sweepTele': {
+      // leg extends, ground circle paints the sweep radius
+      e.vx *= 0.8; e.vy *= 0.8;
+      e.atkDbg = { kind: 'ring', x: e.x, y: e.y, r: 122 };
+      if (e.phT <= 0) { e.phase = 'sweep'; e.phT = 0.62; e.sweepA = e.aim; e.sweepHit = false; A.sfx('whoosh'); }
+      break;
+    }
+    case 'sweep': {
+      // ACTIVE — the drawn leg angle IS the hitbox: one hit per crossing
+      e.sweepA += dt * (TAU / 0.55) * (ph2 ? 1.8 : 1);
+      e.atkDbg = { kind: 'sweep', x: e.x, y: e.y, r: 122, ang: e.sweepA };
+      const pa = Math.atan2(p.y - e.y, p.x - e.x);
+      const pd = dist(e.x, e.y, p.x, p.y);
+      if (!e.sweepHit && pd < 122 + p.r) {
+        const aw = Math.asin(Math.min(1, p.r / Math.max(pd, 1)));
+        if (Math.abs(angDiff(e.sweepA, pa)) < 0.34 + aw) {
+          e.sweepHit = true;
+          G.hurt(e.dmg, true);
+          p.vx += Math.cos(pa) * 480; p.vy += Math.sin(pa) * 480;
+          Particles.sparks(p.x, p.y - 6, '#ffd54a', 4, 240);
+        }
+      }
+      if (e.phT <= 0) { e.phase = 'rec'; e.phT = 0.55; e.atkDbg = null; }
+      break;
+    }
+    case 'dashTele': {
+      // frozen dance pose + spotlight cone tracking the player
+      e.vx *= 0.75; e.vy *= 0.75;
+      e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 3 * dt;
+      e.atkDbg = { kind: 'lane', x: e.x, y: e.y, ang: e.aim, len: 420, w: 46 };
+      if (e.phT <= 0) { e.phase = 'dash'; e.phT = 0.62; e.dashN = 0; A.sfx('dash'); }
+      break;
+    }
+    case 'dash': {
+      // ACTIVE lunge — collision ram; phase 2 may chain a second dash
+      e.vx = Math.cos(e.aim) * 470; e.vy = Math.sin(e.aim) * 470;
+      e.atkDbg = null;
+      if (Math.random() < dt * 20) Particles.smoke(e.x - Math.cos(e.aim) * e.r, e.y + 16, 1);
+      if (dist(e.x, e.y, p.x, p.y) < e.r + 16 && e.hitCd <= 0 && p.dashT <= 0 && p.iframe <= 0) {
+        e.hitCd = 0.8;
+        G.hurt(e.dmg, true);
+        p.vx += Math.cos(e.aim) * 540; p.vy += Math.sin(e.aim) * 540;
+        e.phase = 'rec'; e.phT = 0.5;
+        break;
+      }
+      if (e.phT <= 0) {
+        if (ph2 && e.dashN === 0 && Math.random() < 0.45) {
+          e.dashN = 1; e.phase = 'dashTele'; e.phT = 0.3; e.aim = e.facing; // chain!
+        } else { e.phase = 'rec'; e.phT = 0.5; }
+      }
+      break;
+    }
+    default: {
+      e.vx *= 0.85; e.vy *= 0.85; e.atkDbg = null;
+      if (e.phT <= 0) { e.phase = 'move'; e.phT = ph2 ? rand(0.7, 1.2) : rand(1.1, 1.7); }
+    }
+  }
+}
+
+/* 屯門娜娜 Tuen Mun Nana — plaza singer. Keeps mid range while singing,
+   then alternates:
+     wave      expanding sonic/heart shockwave rings (staggered trio in
+               phase 2) — each ring damages once as its wavefront crosses
+     spotlight rotating tracked beam — reuses the neon-sniper ebeam system
+   Phase transition: heart-ring burst + a lantern swarmers call. */
+function updateNana(G, e, dt, d) {
+  const p = G.player;
+  e.phT -= dt;
+  e.hopT += dt * 5;
+  const ph2 = e.hp < e.maxHp * 0.5;
+  if (ph2 && !e.ph2Done) {
+    e.ph2Done = true;
+    A.sfx('sonich'); G.cam.addShake(8);
+    Particles.ring(e.x, e.y, '#ff2a85', 240, 10);
+    for (let i = 0; i < 4; i++) { const q = ringPos(G); spawnEnemy(G, 'lantern', q.x, q.y); }
+  }
+  switch (e.phase) {
+    case 'move': {
+      // keep mid range, sway-sing toward the crowd
+      const want = 300;
+      const dir = d > want ? 1 : d < want * 0.6 ? -0.7 : 0;
+      const sway = Math.sin(G.time * 3 + e.seed) * 0.5;
+      e.vx = (Math.cos(e.facing) * dir + Math.cos(e.facing + Math.PI / 2) * sway) * e.spd;
+      e.vy = (Math.sin(e.facing) * dir + Math.sin(e.facing + Math.PI / 2) * sway) * e.spd;
+      if (Math.random() < dt * 2.4) Particles.paper(e.x + rand(-24, 24), e.y - 44, 1); // drifting music notes
+      if (e.phT <= 0 && d < 680) {
+        e.phase = Math.random() < 0.55 ? 'waveTele' : 'spotTele';
+        e.phT = e.phase === 'waveTele' ? 0.7 : 0.8;
+        e.aim = e.facing;
+      } else if (e.phT <= 0) e.phT = 0.4;
+      break;
+    }
+    case 'waveTele': {
+      // mic raised — contracting heart ring paints the wave origin
+      e.vx *= 0.8; e.vy *= 0.8;
+      e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 3 * dt;
+      e.atkDbg = { kind: 'ring', x: e.x, y: e.y, r: 270 * (0.4 + 0.6 * clamp(e.phT / 0.7, 0, 1)) };
+      if (e.phT <= 0) {
+        e.phase = 'wave'; e.phT = 0.55 + (ph2 ? 2 : 1) * 0.18;
+        e.rings = [];
+        const n = ph2 ? 3 : 1;
+        for (let i = 0; i < n; i++) e.rings.push({ r: -i * 60, hit: false });
+        e.atkDbg = null;
+        A.sfx('sonich');
+      }
+      break;
+    }
+    case 'wave': {
+      // ACTIVE — every ring expands; a ring strikes the player on the
+      // frame its wavefront crosses them (30 px band, once per ring)
+      e.vx *= 0.9; e.vy *= 0.9;
+      const pd = dist(e.x, e.y, p.x, p.y);
+      let live = false;
+      for (const ring of e.rings) {
+        ring.r += dt * 560;
+        if (ring.r > 300) continue;
+        live = true;
+        if (!ring.hit && ring.r > 0 && pd < ring.r + p.r && pd > ring.r - 30 - p.r) {
+          ring.hit = true;
+          G.hurt(e.dmg, true);
+        }
+      }
+      e.atkDbg = { kind: 'waves', x: e.x, y: e.y, rs: e.rings.map(r => r.r).filter(r => r > 0) };
+      if (!live || e.phT <= 0) { e.phase = 'rec'; e.phT = 0.55; e.atkDbg = null; e.rings = null; }
+      break;
+    }
+    case 'spotTele': {
+      // spotlight cone tracks the player — the beam fires along e.aim
+      e.vx *= 0.8; e.vy *= 0.8;
+      e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 2.6 * dt;
+      e.atkDbg = { kind: 'lane', x: e.x, y: e.y - 26, ang: e.aim, len: 560, w: 20 };
+      if (e.phT <= 0) {
+        e.phase = 'rec'; e.phT = 0.55; e.atkDbg = null;
+        A.sfx('spotl');
+        G.ebeams.push({ x: e.x + Math.cos(e.aim) * 14, y: e.y - 26 + Math.sin(e.aim) * 8, ang: e.aim, t: 0.34, hit: false });
+        if (ph2) G.ebeams.push({ x: e.x + Math.cos(e.aim + Math.PI) * 14, y: e.y - 26 + Math.sin(e.aim + Math.PI) * 8, ang: e.aim + Math.PI, t: 0.34, hit: false });
+      }
+      break;
+    }
+    default: {
+      e.vx *= 0.85; e.vy *= 0.85; e.atkDbg = null;
+      if (e.phT <= 0) { e.phase = 'move'; e.phT = ph2 ? rand(0.8, 1.3) : rand(1.2, 1.9); }
+    }
+  }
+}
+
+/* Jackie Chan — randomized martial-arts combo state machine. Stalks
+   with fluid strafing, then weights its next move by range & phase:
+     flurry   drunken wing-chun punch flurries (5 punches, 8 in phase 2)
+     flykick  acrobatic flying kick — target ring locked, leap arc,
+              landing-frame radial burst (double leap in phase 2)
+     prop     improvised stool toss — three hostile lobs with landing AoE
+     flip     evasive backflip away — 40% chance to chain straight
+              back into a flurry (read the posture, not a loop) */
+function updateJacky(G, e, dt, d) {
+  const p = G.player;
+  e.phT -= dt;
+  e.hopT += dt * 7;
+  const ph2 = e.hp < e.maxHp * 0.5;
+  switch (e.phase) {
+    case 'move': {
+      // fluid stalk with a sine strafe so he never walks a straight line
+      const st = Math.sin(G.time * 2.6 + e.seed * 4) * 0.55;
+      e.vx = (Math.cos(e.facing) + Math.cos(e.facing + Math.PI / 2) * st) * e.spd;
+      e.vy = (Math.sin(e.facing) + Math.sin(e.facing + Math.PI / 2) * st) * e.spd;
+      if (e.phT <= 0) {
+        if (d < 700) {
+          const r = Math.random();
+          if (d < 260) e.phase = r < 0.5 ? 'flurryTele' : r < 0.78 ? 'kickTele' : 'flip';
+          else e.phase = r < 0.42 ? 'kickTele' : r < 0.72 ? 'propTele' : r < 0.88 ? 'flurryTele' : 'flip';
+          e.phT = e.phase === 'flurryTele' ? (ph2 ? 0.38 : 0.46)
+            : e.phase === 'kickTele' ? 0.55
+              : e.phase === 'propTele' ? 0.5 : 0.55;
+          e.aim = e.facing;
+          e.punchN = 0; e.punchT = 0;
+          if (e.phase === 'flip') e.flipRot = 0;
+        } else e.phT = 0.5;
+      }
+      break;
+    }
+    case 'flurryTele': {
+      // stance sinks, fists glow — cone telegraph paints the punch lane
+      e.vx *= 0.75; e.vy *= 0.75;
+      e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 4 * dt;
+      e.atkDbg = { kind: 'cone', x: e.x, y: e.y, ang: e.aim, r: 122, hw: 0.42 };
+      if (e.phT <= 0) {
+        e.phase = 'flurry'; e.punchN = 0; e.punchT = 0;
+        e.phT = (ph2 ? 8 : 5) * 0.16 + 0.12;
+        A.sfx('whoosh');
+      }
+      break;
+    }
+    case 'flurry': {
+      // ACTIVE — one punch every 0.16s: step-in + cone hitbox along aim
+      e.vx *= 0.8; e.vy *= 0.8;
+      const n = ph2 ? 8 : 5;
+      e.punchT -= dt;
+      if (e.punchT <= 0 && e.punchN < n) {
+        e.punchT = 0.16; e.punchN++;
+        e.punchSide = -e.punchSide || 1;
+        e.x += Math.cos(e.aim) * 26; e.y += Math.sin(e.aim) * 26;
+        e.atkDbg = { kind: 'cone', x: e.x, y: e.y, ang: e.aim, r: 122, hw: 0.42 };
+        const dx = p.x - e.x, dy = p.y - e.y;
+        const dd = Math.hypot(dx, dy);
+        if (dd < 122 + p.r && Math.abs(angDiff(e.aim, Math.atan2(dy, dx))) < 0.42 + Math.asin(Math.min(1, p.r / Math.max(dd, 1)))) {
+          G.hurt(e.dmg * 0.7, true);
+          p.vx += Math.cos(e.aim) * 150; p.vy += Math.sin(e.aim) * 150;
+        }
+        A.sfx('kfpunch');
+        Particles.sparks(e.x + Math.cos(e.aim) * 74 + Math.cos(e.aim + Math.PI / 2) * e.punchSide * 10, e.y + Math.sin(e.aim) * 74, '#ffe9a0', 3, 220);
+      }
+      if (e.punchN >= n && e.phT <= 0) { e.phase = 'rec'; e.phT = ph2 ? 0.4 : 0.6; e.atkDbg = null; }
+      break;
+    }
+    case 'kickTele': {
+      // target ring tracks the player, then locks in the final 0.25s
+      e.vx *= 0.8; e.vy *= 0.8;
+      if (e.phT > 0.25) { e.tx = p.x; e.ty = p.y; }
+      e.atkDbg = { kind: 'target', x: e.tx ?? p.x, y: e.ty ?? p.y, r: 112 };
+      if (e.phT <= 0) {
+        e.phase = 'flykick'; e.phT = 0.6;
+        e.kx0 = e.x; e.ky0 = e.y; e.kickN = 1; e.z = 0;
+        A.sfx('kfkick');
+      }
+      break;
+    }
+    case 'flykick': {
+      // ACTIVE leap — parabolic arc to the locked target; the landing
+      // frame resolves the burst circle at the EXACT drawn touchdown
+      const k = 1 - e.phT / 0.6;
+      e.z = Math.sin(k * Math.PI) * 70;
+      e.x = lerp(e.kx0, e.tx, k); e.y = lerp(e.ky0, e.ty, k);
+      e.atkDbg = { kind: 'fly', x: e.x, y: e.y, z: e.z, r: 112 };
+      if (e.phT <= 0) {
+        e.z = 0; e.atkDbg = null;
+        A.sfx('stoolslam'); G.cam.addShake(11); G.cam.addPunch(0.06);
+        Particles.dust(e.tx, e.ty, 8);
+        Particles.crack(e.tx, e.ty, rand(10), 60);
+        Particles.ring(e.tx, e.ty, '#ffc400', 112, 9);
+        const dd = dist(p.x, p.y, e.tx, e.ty);
+        if (dd < 112 + p.r && p.dashT <= 0 && p.iframe <= 0) {
+          G.hurt(e.dmg, true);
+          const a = Math.atan2(p.y - e.ty, p.x - e.tx);
+          p.vx += Math.cos(a) * 620; p.vy += Math.sin(a) * 620;
+        }
+        if (ph2 && e.kickN === 1) {
+          // phase-2 double leap — re-target and launch again
+          e.kickN = 2; e.kx0 = e.x; e.ky0 = e.y;
+          e.tx = p.x; e.ty = p.y;
+          e.phase = 'kickTele'; e.phT = 0.45;
+          A.sfx('kfkick');
+        } else { e.phase = 'rec'; e.phT = ph2 ? 0.45 : 0.6; }
+      }
+      break;
+    }
+    case 'propTele': {
+      e.vx *= 0.8; e.vy *= 0.8;
+      e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 3.4 * dt;
+      if (e.phT <= 0) { e.phase = 'prop'; e.phT = 0.3; e.propN = 0; }
+      break;
+    }
+    case 'prop': {
+      // ACTIVE — three stool lobs in a fan; each lands with a small AoE
+      e.vx *= 0.85; e.vy *= 0.85;
+      if (e.propN < 3 && e.phT <= 0.3 - e.propN * 0.08) {
+        const a = e.aim + (e.propN - 1) * 0.22;
+        W.spawnProj({
+          kind: 'prop', x: e.x, y: e.y - 24,
+          vx: Math.cos(a) * 430, vy: Math.sin(a) * 430,
+          dmg: 12, life: 0.62, bounce: 0, hostile: true,
+          rot: rand(TAU), vrot: 14, r: 12, z: 0, vz: 480, g: 1250, seed: rand(10),
+        });
+        e.propN++;
+        A.sfx('propthrow');
+      }
+      if (e.phT <= 0) { e.phase = 'rec'; e.phT = 0.5; }
+      break;
+    }
+    case 'flip': {
+      // ACTIVE evade — backflip away from the player; 40% chains a flurry
+      e.vx = Math.cos(e.aim + Math.PI) * 330; e.vy = Math.sin(e.aim + Math.PI) * 330;
+      e.z = Math.sin((1 - e.phT / 0.55) * Math.PI) * 46;
+      e.flipRot += dt * 11;
+      if (Math.random() < dt * 14) Particles.smoke(e.x, e.y + 10, 1);
+      if (e.phT <= 0) {
+        e.z = 0; e.phase = 'rec'; e.phT = 0.3;
+        if (Math.random() < 0.4 && d < 300) { e.phase = 'flurryTele'; e.phT = ph2 ? 0.34 : 0.4; e.aim = e.facing; }
+      }
+      break;
+    }
+    default: {
+      e.vx *= 0.85; e.vy *= 0.85; e.atkDbg = null;
+      if (e.phT <= 0) { e.phase = 'move'; e.phT = ph2 ? rand(0.55, 0.9) : rand(0.9, 1.5); }
+    }
+  }
+}
+
 /* ---------------- enemy beams (neon sniper) ---------------- */
 export function updateBeams(G, dt) {
   const p = G.player;
@@ -585,6 +1278,13 @@ export function drawEnemy(ctx, e, t) {
     case 'spirit': drawSpirit(ctx, e, t, flash); break;
     case 'bossvan': drawVan(ctx, e, t, flash); break;
     case 'bossdimsum': drawDimsum(ctx, e, t, flash); break;
+    case 'gangster': drawGangster(ctx, e, t, flash); break;
+    case 'teslun': drawTeslun(ctx, e, t, flash); break;
+    case 'shirtman': drawShirtman(ctx, e, t, flash); break;
+    case 'boar': drawBoar(ctx, e, t, flash); break;
+    case 'bossho': drawHo(ctx, e, t, flash); break;
+    case 'bossnana': drawNana(ctx, e, t, flash); break;
+    case 'bossjacky': drawJacky(ctx, e, t, flash); break;
   }
   // burn glow
   if (e.burnT > 0 && !flash) {
@@ -921,6 +1621,619 @@ function drawDimsum(ctx, e, t, flash) {
   ctx.closePath(); ctx.fill(); inkStroke(ctx, 3);
 }
 
+/* Charge telegraph lane — pulsing red/orange band painted on the ground
+   from the attacker's edge along e.aim, drawn UNDER the body so it reads
+   as floor paint. Same aim + length the commit uses (1:1 with hitbox). */
+function drawChargeLane(ctx, e, len, w, t) {
+  const pulse = 0.55 + 0.45 * Math.sin(t * 22);
+  ctx.save();
+  ctx.rotate(e.aim);
+  const x0 = e.r * 0.6;
+  const gr = ctx.createLinearGradient(x0, 0, x0 + len, 0);
+  gr.addColorStop(0, `rgba(255,61,46,${0.5 * pulse})`);
+  gr.addColorStop(0.7, `rgba(255,138,60,${0.32 * pulse})`);
+  gr.addColorStop(1, 'rgba(255,138,60,0)');
+  ctx.fillStyle = gr;
+  ctx.fillRect(x0, -w / 2, len, w);
+  ctx.strokeStyle = `rgba(255,61,46,${0.85 * pulse})`;
+  ctx.lineWidth = 3;
+  ctx.setLineDash([14, 10]);
+  ctx.strokeRect(x0, -w / 2, len, w);
+  ctx.setLineDash([]);
+  ctx.strokeStyle = `rgba(255,233,160,${0.7 * pulse})`;
+  ctx.lineWidth = 4;
+  for (let i = 0; i < 4; i++) {
+    const cx = x0 + 50 + i * (len / 4);
+    ctx.beginPath();
+    ctx.moveTo(cx, -w * 0.28); ctx.lineTo(cx + 15, 0); ctx.lineTo(cx, w * 0.28);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawGangster(ctx, e, t, flash) {
+  const flip = Math.cos(e.facing) < 0 ? -1 : 1;
+  const tele = e.phase === 'tele';
+  const slash = e.phase === 'slash';
+  // metallic arc ribbon at the CURRENT sweep angle (1:1 with the band)
+  if (slash) {
+    const k = 1 - e.phT / 0.24;
+    const a = e.aim - 0.85 + 1.7 * k;
+    ctx.save();
+    ctx.translate(0, -6);
+    ctx.rotate(a);
+    const gr = ctx.createLinearGradient(24, 0, 96, 0);
+    gr.addColorStop(0, 'rgba(223,230,238,0.04)');
+    gr.addColorStop(0.75, 'rgba(223,230,238,0.7)');
+    gr.addColorStop(1, 'rgba(255,255,255,0.95)');
+    ctx.fillStyle = gr;
+    ctx.beginPath();
+    ctx.moveTo(24, -3);
+    ctx.quadraticCurveTo(60, -17, 96, 0);
+    ctx.quadraticCurveTo(60, 17, 24, 3);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  drawSh(ctx, 0, e.r + 7, e.r * 0.9);
+  ctx.save();
+  ctx.scale(flip, 1);
+  // legs
+  const sl = Math.sin(t * 9 + e.seed);
+  ctx.fillStyle = flash ? '#fff' : '#23273a';
+  ctx.beginPath(); ctx.roundRect(-11, 8 + sl * 2, 9, 13, 3); ctx.roundRect(2, 8 - sl * 2, 9, 13, 3); ctx.fill(); inkStroke(ctx, 2.4);
+  // dark shirt torso
+  ctx.fillStyle = flash ? '#fff' : '#1d2233';
+  ctx.beginPath(); ctx.roundRect(-14, -10, 28, 22, 7); ctx.fill(); inkStroke(ctx, 3);
+  // open collar + gold chain
+  ctx.fillStyle = flash ? '#eee' : '#e8e2d0';
+  ctx.beginPath(); ctx.moveTo(-5, -10); ctx.lineTo(0, -2); ctx.lineTo(5, -10); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = flash ? '#ddd' : '#ffc400'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, -1, 6, 0.25, Math.PI - 0.25); ctx.stroke();
+  // head — bald crown, slicked sides
+  ctx.fillStyle = flash ? '#fff' : '#e0a870';
+  ctx.beginPath(); ctx.arc(0, -18, 10, 0, TAU); ctx.fill(); inkStroke(ctx, 2.8);
+  ctx.fillStyle = flash ? '#eee' : '#191424';
+  ctx.beginPath(); ctx.arc(0, -19.5, 10, Math.PI * 1.05, Math.PI * 1.95); ctx.closePath(); ctx.fill();
+  // shades + scar
+  ctx.fillStyle = INK;
+  ctx.beginPath(); ctx.roundRect(-8, -21, 16, 5, 2); ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(4.5, -14.5); ctx.lineTo(7.5, -11.5); ctx.stroke();
+  ctx.restore();
+  // knife arm in world space — glint during tele, sweep during slash
+  let ka;
+  if (slash) ka = e.aim - 0.85 + 1.7 * (1 - e.phT / 0.24);
+  else if (tele) ka = e.aim + 0.3 + Math.sin(t * 28) * 0.12;
+  else ka = e.facing + 0.6;
+  ctx.save();
+  ctx.translate(0, -8);
+  ctx.rotate(ka);
+  ctx.fillStyle = flash ? '#fff' : '#e0a870';
+  ctx.beginPath(); ctx.roundRect(0, -3, 16, 6, 3); ctx.fill(); inkStroke(ctx, 2);
+  ctx.fillStyle = flash ? '#eee' : '#2b2f42';
+  ctx.beginPath(); ctx.roundRect(14, -2.5, 9, 5, 2); ctx.fill(); inkStroke(ctx, 1.8);
+  ctx.fillStyle = flash ? '#fff' : '#dfe6ee';
+  ctx.beginPath(); ctx.moveTo(23, -2); ctx.lineTo(38, 0); ctx.lineTo(23, 2); ctx.closePath(); ctx.fill(); inkStroke(ctx, 1.6);
+  if (tele) {
+    // butterfly-knife glint flash during the wind-up
+    const gk = 0.45 + 0.55 * Math.abs(Math.sin(t * 26));
+    ctx.fillStyle = `rgba(232,244,255,${gk})`;
+    ctx.beginPath();
+    ctx.moveTo(41, -8); ctx.lineTo(44.5, 0); ctx.lineTo(41, 8); ctx.lineTo(37.5, 0);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawTeslun(ctx, e, t, flash) {
+  const tele = e.phase === 'tele', run = e.phase === 'run';
+  // lane telegraph painted under the car
+  if (tele) drawChargeLane(ctx, e, CHARGE_TELE.len, CHARGE_TELE.w, t);
+  drawSh(ctx, 0, e.r * 0.7 + 8, e.r * 1.1);
+  ctx.save();
+  // body faces the locked charge aim while committing, idle facing otherwise
+  ctx.rotate(tele || run ? e.aim : e.facing);
+  const R = e.r; // 34
+  // wheels
+  ctx.fillStyle = '#15121f';
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    ctx.beginPath(); ctx.roundRect(sx * R * 0.62 - 5, sy * R * 0.86 - 6, 10, 12, 3); ctx.fill();
+  }
+  // chassis — generic electric sedan, no badges
+  ctx.fillStyle = flash ? '#fff' : '#dfe4ee';
+  ctx.beginPath(); ctx.roundRect(-R * 0.78, -R * 0.92, R * 1.56, R * 1.84, 12); ctx.fill(); inkStroke(ctx, 3.4);
+  // panoramic glass canopy
+  ctx.fillStyle = flash ? '#eee' : '#1c2338';
+  ctx.beginPath(); ctx.roundRect(-R * 0.55, -R * 0.6, R * 1.1, R * 1.25, 9); ctx.fill(); inkStroke(ctx, 2.4);
+  ctx.fillStyle = 'rgba(159,244,255,0.22)';
+  ctx.beginPath(); ctx.roundRect(-R * 0.42, -R * 0.48, R * 0.84, R * 0.4, 5); ctx.fill();
+  // headlights — strobe during rev-up, solid while running
+  const lit = tele ? 0.55 + 0.45 * Math.sin(t * 22) : run ? 1 : 0.35;
+  ctx.fillStyle = `rgba(255,244,180,${lit})`;
+  ctx.beginPath(); ctx.roundRect(R * 0.6, -R * 0.62, 6, 10, 2); ctx.roundRect(R * 0.6, R * 0.62 - 10, 6, 10, 2); ctx.fill();
+  if (tele) {
+    // headlight flash cones sweeping the lane
+    ctx.fillStyle = `rgba(255,244,180,${0.26 * lit})`;
+    for (const sy of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(R * 0.66, sy * R * 0.55);
+      ctx.lineTo(R * 0.66 + 95, sy * R * 0.55 - 34);
+      ctx.lineTo(R * 0.66 + 95, sy * R * 0.55 + 12);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+  // tail light bar
+  ctx.fillStyle = tele || run ? '#ff1744' : '#a02040';
+  ctx.beginPath(); ctx.roundRect(-R * 0.78, -R * 0.5, 5, R, 2); ctx.fill();
+  // charge-port glow while ramming
+  if (run) {
+    ctx.fillStyle = `rgba(159,244,255,${0.5 + 0.3 * Math.sin(t * 30)})`;
+    ctx.beginPath(); ctx.arc(-R * 0.3, 0, 4, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawShirtman(ctx, e, t, flash) {
+  const flip = Math.cos(e.facing) < 0 ? -1 : 1;
+  const wtele = e.phase === 'wtele', whip = e.phase === 'whip';
+  const sptele = e.phase === 'sptele', spit = e.phase === 'spit';
+  // shirt sweep ribbon — trailing cloth behind the current sweep angle
+  if (whip) {
+    const k = 1 - e.phT / 0.3;
+    const lo = e.aim - 1.35 + 2.7 * k;
+    ctx.save();
+    ctx.translate(0, -6);
+    ctx.fillStyle = flash ? '#fff' : 'rgba(242,238,224,0.72)';
+    ctx.beginPath();
+    const r1 = 28, r2 = 104;
+    ctx.moveTo(Math.cos(lo - 0.95) * r1, Math.sin(lo - 0.95) * r1);
+    for (let i = 0; i <= 6; i++) {
+      const a = lo - 0.95 + (0.95 * i) / 6;
+      const wob = Math.sin(t * 30 + i * 1.7) * 8;
+      ctx.lineTo(Math.cos(a) * (r2 + wob), Math.sin(a) * (r2 + wob));
+    }
+    for (let i = 6; i >= 0; i--) {
+      const a = lo - 0.95 + (0.95 * i) / 6;
+      ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+    }
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(120,110,90,0.45)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.restore();
+  }
+  drawSh(ctx, 0, e.r + 7, e.r * 0.9);
+  ctx.save();
+  ctx.scale(flip, 1);
+  const pump = Math.sin(t * 12 + e.seed * 3);
+  // legs + sandals
+  ctx.fillStyle = flash ? '#fff' : '#3a3245';
+  ctx.beginPath(); ctx.roundRect(-10, 8 + pump * 2, 8, 12, 3); ctx.roundRect(2, 8 - pump * 2, 8, 12, 3); ctx.fill(); inkStroke(ctx, 2.2);
+  // checkered shirt torso
+  ctx.fillStyle = flash ? '#fff' : '#f2eee0';
+  ctx.beginPath(); ctx.roundRect(-13, -10, 26, 21, 7); ctx.fill(); inkStroke(ctx, 3);
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(-13, -10, 26, 21, 7); ctx.clip();
+  ctx.strokeStyle = 'rgba(90,120,190,0.4)'; ctx.lineWidth = 1.6;
+  for (let i = -12; i <= 12; i += 6) { ctx.beginPath(); ctx.moveTo(i, -10); ctx.lineTo(i, 11); ctx.stroke(); }
+  for (let j = -8; j <= 10; j += 6) { ctx.beginPath(); ctx.moveTo(-13, j); ctx.lineTo(13, j); ctx.stroke(); }
+  ctx.restore();
+  // head — fringe + wide eyes
+  ctx.fillStyle = flash ? '#fff' : '#e6b07e';
+  ctx.beginPath(); ctx.arc(0, -17, 9.5, 0, TAU); ctx.fill(); inkStroke(ctx, 2.6);
+  ctx.fillStyle = flash ? '#eee' : '#4a3524';
+  ctx.beginPath(); ctx.arc(0, -19, 9.5, Math.PI * 1.1, Math.PI * 1.9); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = INK;
+  ctx.beginPath(); ctx.arc(-3.5, -17, 1.6, 0, TAU); ctx.arc(3.5, -17, 1.6, 0, TAU); ctx.fill();
+  if (sptele || spit) {
+    // hacking open mouth + gathering droplet
+    ctx.beginPath(); ctx.arc(0, -12.5, 2.6, 0, TAU); ctx.fill();
+    if (sptele) {
+      ctx.fillStyle = '#7dffb8';
+      ctx.beginPath(); ctx.arc(0, -12, Math.max(1, 1.6 + Math.sin(t * 18)), 0, TAU); ctx.fill();
+    }
+  } else {
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(-4, -12); ctx.lineTo(4, -12.5); ctx.stroke();
+  }
+  ctx.restore();
+  // shirt-in-hand cloth — wound overhead in wtele, sweeping in whip
+  ctx.save();
+  let ca;
+  if (wtele) ca = e.aim - 1.2 + Math.sin(t * 20) * 0.15;
+  else if (whip) ca = e.aim - 1.35 + 2.7 * (1 - e.phT / 0.3);
+  else ca = e.facing + 0.9;
+  ctx.translate(0, -8);
+  ctx.rotate(ca);
+  ctx.fillStyle = flash ? '#fff' : '#e6b07e';
+  ctx.beginPath(); ctx.roundRect(0, -2.5, 14, 5, 2.5); ctx.fill(); inkStroke(ctx, 1.8);
+  const fl = wtele ? 1 : 0.7;
+  ctx.fillStyle = flash ? '#fff' : '#f2eee0';
+  ctx.beginPath();
+  ctx.moveTo(13, 0);
+  ctx.quadraticCurveTo(24, -10 * fl - Math.sin(t * 24) * 4, 36, -4 * fl);
+  ctx.quadraticCurveTo(44, 2, 36, 8 * fl + Math.cos(t * 22) * 3);
+  ctx.quadraticCurveTo(24, 12 * fl, 13, 4);
+  ctx.closePath(); ctx.fill(); inkStroke(ctx, 2);
+  ctx.restore();
+}
+
+function drawBoar(ctx, e, t, flash) {
+  const tele = e.phase === 'tele', chg = e.phase === 'charge';
+  // charge line painted under the body
+  if (tele) drawChargeLane(ctx, e, 680, 36, t);
+  drawSh(ctx, 0, e.r + 9, e.r * 1.05);
+  ctx.save();
+  // head-down commitment faces the locked charge aim
+  ctx.rotate(tele || chg ? e.aim : e.facing);
+  const R = e.r; // 24
+  // bristle zigzag crest
+  ctx.fillStyle = flash ? '#fff' : '#3d2f28';
+  ctx.beginPath();
+  ctx.moveTo(-R * 0.9, -R * 0.5);
+  for (let i = 0; i <= 6; i++) {
+    const x = -R * 0.9 + (i / 6) * R * 1.4;
+    ctx.lineTo(x - 4, -R * 0.55 - (i % 2 ? 9 : 5));
+    ctx.lineTo(x + 4, -R * 0.5);
+  }
+  ctx.closePath(); ctx.fill();
+  // body
+  ctx.fillStyle = flash ? '#fff' : '#6b4a35';
+  ctx.beginPath(); ctx.ellipse(0, 0, R, R * 0.78, 0, 0, TAU); ctx.fill(); inkStroke(ctx, 3.2);
+  // legs (gallop while charging)
+  ctx.fillStyle = flash ? '#eee' : '#4a3527';
+  const gal = chg ? Math.sin(t * 26) : Math.sin(t * 8 + e.seed);
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    ctx.beginPath(); ctx.roundRect(sx * R * 0.4 - 3, sy * R * 0.55 + gal * sx * sy * 2.5, 6, 9, 3); ctx.fill();
+  }
+  // head — dips lower the closer to committing
+  const dip = chg ? 0.25 : tele ? 0.12 * Math.abs(Math.sin(t * 18)) : 0;
+  ctx.save();
+  ctx.translate(R * 0.75, R * 0.15 + dip * 8);
+  ctx.rotate(dip);
+  ctx.fillStyle = flash ? '#fff' : '#5c3f2d';
+  ctx.beginPath(); ctx.ellipse(0, 0, R * 0.52, R * 0.46, 0, 0, TAU); ctx.fill(); inkStroke(ctx, 2.8);
+  // snout
+  ctx.fillStyle = flash ? '#eee' : '#8a6248';
+  ctx.beginPath(); ctx.ellipse(R * 0.42, 2, R * 0.2, R * 0.26, 0, 0, TAU); ctx.fill(); inkStroke(ctx, 2);
+  ctx.fillStyle = INK;
+  ctx.beginPath(); ctx.arc(R * 0.4, 0, 1.5, 0, TAU); ctx.arc(R * 0.4, 5, 1.5, 0, TAU); ctx.fill();
+  // curved white tusks
+  ctx.strokeStyle = flash ? '#fff' : '#f5efdc'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(R * 0.32, R * 0.34); ctx.quadraticCurveTo(R * 0.66, R * 0.44, R * 0.58, R * 0.02); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(R * 0.32, -R * 0.3); ctx.quadraticCurveTo(R * 0.62, -R * 0.44, R * 0.56, -R * 0.04); ctx.stroke();
+  // eye — burns red mid-charge
+  ctx.fillStyle = chg ? '#ff3d2e' : INK;
+  ctx.beginPath(); ctx.arc(R * 0.28, -R * 0.24, 2.2, 0, TAU); ctx.fill();
+  ctx.restore();
+  ctx.restore();
+  // pawing dust at the front hoof during the telegraph
+  if (tele) {
+    const pk = 0.5 + 0.5 * Math.sin(t * 18);
+    ctx.fillStyle = `rgba(201,160,106,${0.5 * pk})`;
+    ctx.beginPath();
+    ctx.arc(Math.cos(e.aim) * (R + 6), Math.sin(e.aim) * (R + 6) + 10, 7 + pk * 4, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function drawHo(ctx, e, t, flash) {
+  const flip = Math.cos(e.facing) < 0 ? -1 : 1;
+  const flare = e.phase === 'flare';
+  const ftele = e.phase === 'flareTele';
+  const sweep = e.phase === 'sweep';
+  const stele = e.phase === 'sweepTele';
+  const dtele = e.phase === 'dashTele';
+  const dash = e.phase === 'dash';
+  // dash spotlight lane (under body)
+  if (dtele) drawChargeLane(ctx, e, 420, 46, t);
+  // sweep ground circle — the radius the rotating leg strikes on
+  if (stele || sweep) {
+    ctx.save();
+    ctx.strokeStyle = sweep ? 'rgba(255,213,74,0.85)' : 'rgba(255,213,74,0.5)';
+    ctx.lineWidth = 3; ctx.setLineDash([12, 9]);
+    ctx.beginPath(); ctx.arc(0, 0, 122, 0, TAU); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+  // flare sparkle ring — the 88px contact tick radius
+  if (ftele || flare) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(255,213,74,${0.5 + 0.4 * Math.sin(t * 16)})`;
+    ctx.lineWidth = 3; ctx.setLineDash([8, 7]);
+    ctx.beginPath(); ctx.arc(0, 0, 88, 0, TAU); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#ffd54a';
+    for (let i = 0; i < 5; i++) {
+      const a = t * 4 + i * TAU / 5;
+      ctx.beginPath(); ctx.arc(Math.cos(a) * 88, Math.sin(a) * 88, 3, 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+  drawSh(ctx, 0, e.r + 12, e.r * 1.05);
+  ctx.save();
+  if (flare) ctx.rotate(e.spinAng || 0);
+  ctx.scale(flip, 1);
+  const hop = Math.abs(Math.sin(e.hopT || 0));
+  ctx.translate(0, -hop * 5);
+  // legs — dark trousers + white sneakers
+  ctx.fillStyle = flash ? '#fff' : '#262b3d';
+  ctx.beginPath(); ctx.roundRect(-13, 10, 10, 16, 4); ctx.roundRect(3, 10, 10, 16, 4); ctx.fill(); inkStroke(ctx, 2.6);
+  ctx.fillStyle = flash ? '#fff' : '#f4f2ea';
+  ctx.beginPath(); ctx.roundRect(-15, 23, 13, 7, 3); ctx.roundRect(2, 23, 13, 7, 3); ctx.fill(); inkStroke(ctx, 2.2);
+  // mint jacket torso
+  ctx.fillStyle = flash ? '#fff' : '#8fe3c0';
+  ctx.beginPath(); ctx.roundRect(-17, -14, 34, 27, 8); ctx.fill(); inkStroke(ctx, 3.2);
+  ctx.strokeStyle = flash ? '#ddd' : '#2c8a68'; ctx.lineWidth = 2.4;
+  ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(0, 11); ctx.stroke();
+  ctx.fillStyle = flash ? '#eee' : '#f4f2ea';
+  ctx.beginPath(); ctx.moveTo(-8, -14); ctx.lineTo(0, -8); ctx.lineTo(8, -14); ctx.closePath(); ctx.fill();
+  // arms — pose per move
+  ctx.fillStyle = flash ? '#fff' : '#8fe3c0';
+  if (flare) {
+    // one hand planted on the floor, one thrown up
+    ctx.beginPath(); ctx.roundRect(-25, 2, 10, 18, 4); ctx.fill(); inkStroke(ctx, 2.4);
+    ctx.beginPath(); ctx.roundRect(15, -28, 9, 17, 4); ctx.fill(); inkStroke(ctx, 2.4);
+  } else if (dash || dtele) {
+    // dance pose — arms spread wide
+    ctx.save(); ctx.rotate(-0.5); ctx.beginPath(); ctx.roundRect(10, -4, 20, 8, 4); ctx.fill(); inkStroke(ctx, 2.4); ctx.restore();
+    ctx.save(); ctx.rotate(0.6); ctx.beginPath(); ctx.roundRect(-30, -4, 20, 8, 4); ctx.fill(); inkStroke(ctx, 2.4); ctx.restore();
+  } else {
+    ctx.beginPath(); ctx.roundRect(-24, -8, 9, 17, 4); ctx.roundRect(15, -8, 9, 17, 4); ctx.fill(); inkStroke(ctx, 2.4);
+  }
+  // head + pink cap
+  ctx.fillStyle = flash ? '#fff' : '#e6b07e';
+  ctx.beginPath(); ctx.arc(0, -24, 11, 0, TAU); ctx.fill(); inkStroke(ctx, 3);
+  ctx.fillStyle = flash ? '#fff' : '#ff8ac2';
+  ctx.beginPath(); ctx.arc(0, -26, 11.5, Math.PI, 0); ctx.closePath(); ctx.fill(); inkStroke(ctx, 2.6);
+  ctx.beginPath(); ctx.roundRect(5, -29.5, 11, 4.5, 2); ctx.fill(); inkStroke(ctx, 2);
+  // face — happy eyes, smile, grey moustache
+  ctx.fillStyle = INK;
+  ctx.beginPath(); ctx.arc(-4, -24, 1.8, 0, TAU); ctx.arc(4, -24, 1.8, 0, TAU); ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, -20.5, 4, 0.2, Math.PI - 0.2); ctx.stroke();
+  ctx.fillStyle = flash ? '#eee' : '#cfd2da';
+  ctx.beginPath(); ctx.ellipse(0, -21.5, 4.5, 1.8, 0, 0, TAU); ctx.fill();
+  ctx.restore();
+  // sweeping leg in world space — the drawn angle IS the hitbox
+  if (sweep) {
+    const a = e.sweepA || 0;
+    ctx.save();
+    ctx.rotate(a);
+    // motion smear trailing the leg
+    ctx.fillStyle = 'rgba(255,213,74,0.26)';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 118, -0.75, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = flash ? '#fff' : '#262b3d';
+    ctx.beginPath(); ctx.roundRect(10, -5, 96, 10, 5); ctx.fill(); inkStroke(ctx, 2.6);
+    ctx.fillStyle = flash ? '#fff' : '#f4f2ea';
+    ctx.beginPath(); ctx.roundRect(100, -6.5, 16, 13, 4); ctx.fill(); inkStroke(ctx, 2.4);
+    ctx.restore();
+  }
+}
+
+function drawNana(ctx, e, t, flash) {
+  const flip = Math.cos(e.facing) < 0 ? -1 : 1;
+  const wave = e.phase === 'wave';
+  const wtele = e.phase === 'waveTele';
+  const stele = e.phase === 'spotTele';
+  // contracting heart ring during the wave telegraph
+  if (wtele) {
+    const rr = 270 * (0.4 + 0.6 * clamp(e.phT / 0.7, 0, 1));
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,42,133,0.75)'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(0, 0, rr, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,229,255,0.5)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, Math.max(4, rr - 7), 0, TAU); ctx.stroke();
+    ctx.restore();
+  }
+  // spotlight lane telegraph from the mic hand
+  if (stele) {
+    ctx.save();
+    ctx.translate(0, -26);
+    ctx.rotate(e.aim);
+    const pulse = 0.5 + 0.5 * Math.sin(t * 20);
+    const gr = ctx.createLinearGradient(14, 0, 574, 0);
+    gr.addColorStop(0, `rgba(255,255,255,${0.42 * pulse})`);
+    gr.addColorStop(1, 'rgba(255,42,133,0)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(14, -10, 560, 20);
+    ctx.strokeStyle = `rgba(255,42,133,${0.8 * pulse})`; ctx.lineWidth = 2.5;
+    ctx.setLineDash([10, 8]);
+    ctx.strokeRect(14, -10, 560, 20);
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+  // expanding sonic rings (skip not-yet-launched staggered rings)
+  if (wave && e.rings) {
+    for (const ring of e.rings) {
+      if (ring.r <= 0) continue;
+      const k = clamp(1 - ring.r / 300, 0, 1);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255,42,133,${0.3 + 0.55 * k})`;
+      ctx.lineWidth = 10 * (1 - k * 0.5) + 3;
+      ctx.beginPath(); ctx.arc(0, 0, ring.r, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = `rgba(0,229,255,${0.2 + 0.5 * k})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, Math.max(3, ring.r - 9), 0, TAU); ctx.stroke();
+      ctx.fillStyle = `rgba(255,213,74,${0.5 + 0.4 * k})`;
+      ctx.font = '700 16px Fredoka, "Microsoft JhengHei", sans-serif';
+      for (let i = 0; i < 4; i++) {
+        const a = i * TAU / 4 + t * 2;
+        ctx.fillText('♪', Math.cos(a) * ring.r - 5, Math.sin(a) * ring.r + 5);
+      }
+      ctx.restore();
+    }
+  }
+  drawSh(ctx, 0, e.r + 11, e.r * 0.95);
+  ctx.save();
+  ctx.scale(flip, 1);
+  ctx.rotate(Math.sin(t * 3 + e.seed) * 0.08);
+  // tall white platform boots
+  ctx.fillStyle = flash ? '#fff' : '#f4f2ea';
+  ctx.beginPath(); ctx.roundRect(-11, 12, 9, 17, 3); ctx.roundRect(2, 12, 9, 17, 3); ctx.fill(); inkStroke(ctx, 2.4);
+  ctx.fillStyle = flash ? '#eee' : '#c9c2b2';
+  ctx.beginPath(); ctx.roundRect(-12, 26, 11, 4, 2); ctx.roundRect(1, 26, 11, 4, 2); ctx.fill(); inkStroke(ctx, 1.8);
+  // triangle-pattern mini skirt
+  ctx.fillStyle = flash ? '#fff' : '#ff2a85';
+  ctx.beginPath();
+  ctx.moveTo(-14, 2); ctx.lineTo(14, 2); ctx.lineTo(17, 15); ctx.lineTo(-17, 15);
+  ctx.closePath(); ctx.fill(); inkStroke(ctx, 2.8);
+  ctx.fillStyle = flash ? '#eee' : '#ffd1e6';
+  for (const tx of [-9, 0, 9]) { ctx.beginPath(); ctx.moveTo(tx - 4, 5); ctx.lineTo(tx + 4, 5); ctx.lineTo(tx, 12); ctx.closePath(); ctx.fill(); }
+  // white off-shoulder top
+  ctx.fillStyle = flash ? '#fff' : '#fdf6f0';
+  ctx.beginPath(); ctx.roundRect(-13, -14, 26, 18, 7); ctx.fill(); inkStroke(ctx, 2.8);
+  ctx.strokeStyle = flash ? '#ddd' : '#e6b07e'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-12, -10); ctx.quadraticCurveTo(0, -14, 12, -10); ctx.stroke();
+  // arms — mic arm rises for the wave
+  const micUp = wtele || wave ? 6 : 0;
+  ctx.strokeStyle = flash ? '#fff' : '#f0c090'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(10, -8); ctx.lineTo(20, -22 - micUp); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-10, -8); ctx.lineTo(-16, 0); ctx.stroke();
+  // mic
+  ctx.save(); ctx.translate(20, -22 - micUp);
+  ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(-2, -2, 4, 12, 2); ctx.fill();
+  ctx.fillStyle = flash ? '#fff' : '#dfe6ee';
+  ctx.beginPath(); ctx.arc(0, -4, 4.5, 0, TAU); ctx.fill(); inkStroke(ctx, 1.8);
+  ctx.restore();
+  // head + twin tails
+  ctx.fillStyle = flash ? '#fff' : '#f0c090';
+  ctx.beginPath(); ctx.arc(0, -24, 10.5, 0, TAU); ctx.fill(); inkStroke(ctx, 2.8);
+  ctx.fillStyle = flash ? '#eee' : '#3a2a20';
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(s * 13, -22, 5, 11, s * 0.35 + Math.sin(t * 5 + s) * 0.1, 0, TAU);
+    ctx.fill(); inkStroke(ctx, 2.2);
+  }
+  ctx.fillStyle = flash ? '#333' : '#3a2a20';
+  ctx.beginPath(); ctx.arc(0, -26.5, 10.6, Math.PI * 1.02, Math.PI * 1.98); ctx.closePath(); ctx.fill();
+  // face — eyes, singing mouth, blush
+  ctx.fillStyle = INK;
+  ctx.beginPath(); ctx.arc(-3.5, -23, 1.7, 0, TAU); ctx.arc(3.5, -23, 1.7, 0, TAU); ctx.fill();
+  if (wave || wtele) {
+    ctx.beginPath(); ctx.arc(0, -19, 2.6, 0, TAU); ctx.fill();
+  } else {
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(0, -21, 3, 0.3, Math.PI - 0.3); ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(255,110,140,0.4)';
+  ctx.beginPath(); ctx.arc(-7, -20, 2.6, 0, TAU); ctx.arc(7, -20, 2.6, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+function drawJacky(ctx, e, t, flash) {
+  const flip = Math.cos(e.facing) < 0 ? -1 : 1;
+  const z = e.z || 0;
+  const ftele = e.phase === 'flurryTele', flurry = e.phase === 'flurry';
+  const ktele = e.phase === 'kickTele', fly = e.phase === 'flykick';
+  const ptele = e.phase === 'propTele', prop = e.phase === 'prop';
+  const flipPh = e.phase === 'flip';
+  // kick target ring — ground paint at the (possibly locked) target
+  if (ktele && e.tx !== undefined) {
+    const ox = e.tx - e.x, oy = e.ty - e.y;
+    const locked = e.phT <= 0.25;
+    const pk = 0.5 + 0.5 * Math.sin(t * (locked ? 30 : 14));
+    ctx.save();
+    ctx.strokeStyle = `rgba(255,196,0,${0.5 + 0.4 * pk})`;
+    ctx.lineWidth = 4; ctx.setLineDash([12, 8]);
+    ctx.beginPath(); ctx.arc(ox, oy, 112, 0, TAU); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = `rgba(255,109,58,${0.45 + 0.4 * pk})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(ox, oy, 112 * (0.35 + 0.65 * clamp(1 - e.phT / 0.55, 0, 1)), 0, TAU); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(ox - 14, oy); ctx.lineTo(ox + 14, oy);
+    ctx.moveTo(ox, oy - 14); ctx.lineTo(ox, oy + 14);
+    ctx.stroke();
+    ctx.restore();
+  }
+  // punch cone telegraph (faint; the F3 overlay paints the exact cone)
+  if (ftele) {
+    ctx.save();
+    ctx.rotate(e.aim);
+    const pk = 0.5 + 0.5 * Math.sin(t * 22);
+    ctx.fillStyle = `rgba(255,196,0,${0.14 + 0.12 * pk})`;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 122, -0.42, 0.42);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  // shadow stays on the ground through leaps
+  drawSh(ctx, 0, e.r + 11, e.r * (1 - z / 300));
+  ctx.save();
+  ctx.translate(0, -z);
+  if (flipPh) {
+    ctx.translate(0, -10);
+    ctx.rotate(e.flipRot || 0);
+    ctx.translate(0, 10);
+  }
+  if (fly) ctx.rotate(0.25); // leaning leap pose
+  ctx.scale(flip, 1);
+  // legs
+  if (fly) {
+    // flying kick — one leg tucked, one extended
+    ctx.fillStyle = flash ? '#fff' : '#2b3040';
+    ctx.beginPath(); ctx.roundRect(-8, 8, 10, 13, 4); ctx.fill(); inkStroke(ctx, 2.4);
+    ctx.save(); ctx.rotate(-0.9);
+    ctx.beginPath(); ctx.roundRect(4, -4, 27, 9, 4); ctx.fill(); inkStroke(ctx, 2.4);
+    ctx.restore();
+    ctx.fillStyle = flash ? '#fff' : '#e8e2d0';
+    ctx.save(); ctx.rotate(-0.9);
+    ctx.beginPath(); ctx.roundRect(27, -5, 10, 11, 3); ctx.fill(); inkStroke(ctx, 2);
+    ctx.restore();
+  } else {
+    const sl = Math.sin(t * 8 + e.seed) * 2;
+    ctx.fillStyle = flash ? '#fff' : '#2b3040';
+    ctx.beginPath(); ctx.roundRect(-12, 9 + sl, 10, 15, 4); ctx.roundRect(2, 9 - sl, 10, 15, 4); ctx.fill(); inkStroke(ctx, 2.4);
+    ctx.fillStyle = flash ? '#fff' : '#e8e2d0';
+    ctx.beginPath(); ctx.roundRect(-14, 21, 13, 6, 3); ctx.roundRect(1, 21, 13, 6, 3); ctx.fill(); inkStroke(ctx, 2);
+  }
+  // tan jacket torso
+  ctx.fillStyle = flash ? '#fff' : '#d8a45c';
+  ctx.beginPath(); ctx.roundRect(-15, -13, 30, 25, 8); ctx.fill(); inkStroke(ctx, 3.2);
+  ctx.strokeStyle = flash ? '#ddd' : '#a06a2c'; ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(0, 10); ctx.stroke();
+  // arms per state
+  ctx.fillStyle = flash ? '#fff' : '#d8a45c';
+  if (flurry) {
+    // alternating punch extension
+    const side = e.punchSide || 1;
+    ctx.beginPath(); ctx.roundRect(6, -8 * side, 24, 8, 4); ctx.fill(); inkStroke(ctx, 2.4);
+    ctx.beginPath(); ctx.roundRect(-18, 2 * side, 10, 8, 4); ctx.fill(); inkStroke(ctx, 2.4);
+    ctx.fillStyle = flash ? '#fff' : '#e6b07e';
+    ctx.beginPath(); ctx.arc(32, -8 * side + 4, 5, 0, TAU); ctx.fill(); inkStroke(ctx, 2);
+  } else if (ptele || prop) {
+    // stool raised overhead
+    ctx.beginPath(); ctx.roundRect(-7, -32, 8, 22, 4); ctx.roundRect(6, -32, 8, 22, 4); ctx.fill(); inkStroke(ctx, 2.2);
+  } else {
+    // kung fu guard stance
+    ctx.beginPath(); ctx.roundRect(10, -10, 14, 7, 3.5); ctx.roundRect(-22, -2, 13, 7, 3.5); ctx.fill(); inkStroke(ctx, 2.2);
+    ctx.fillStyle = flash ? '#fff' : '#e6b07e';
+    ctx.beginPath(); ctx.arc(25, -6.5, 4.5, 0, TAU); ctx.fill(); inkStroke(ctx, 2);
+    ctx.beginPath(); ctx.arc(-23, 1.5, 4.5, 0, TAU); ctx.fill(); inkStroke(ctx, 2);
+  }
+  // head — bowl cut
+  ctx.fillStyle = flash ? '#fff' : '#e6b07e';
+  ctx.beginPath(); ctx.arc(0, -22, 10.5, 0, TAU); ctx.fill(); inkStroke(ctx, 2.8);
+  ctx.fillStyle = flash ? '#444' : '#241c16';
+  ctx.beginPath(); ctx.arc(0, -24, 10.8, Math.PI * 0.98, Math.PI * 2.02); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(-10.8, -26.5, 21.6, 5, 2); ctx.fill();
+  // face
+  ctx.fillStyle = INK;
+  ctx.beginPath(); ctx.arc(-3.5, -21, 1.7, 0, TAU); ctx.arc(3.5, -21, 1.7, 0, TAU); ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-5, -16.5); ctx.lineTo(5, -16.5); ctx.stroke();
+  // red plastic stool held overhead
+  if (prop || ptele) {
+    ctx.save(); ctx.translate(0, -42);
+    ctx.fillStyle = flash ? '#fff' : '#e8232f';
+    ctx.beginPath(); ctx.roundRect(-10, -6, 20, 7, 3); ctx.fill(); inkStroke(ctx, 2.2);
+    ctx.strokeStyle = flash ? '#eee' : '#a01020'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-7, 1); ctx.lineTo(-9, 8); ctx.moveTo(7, 1); ctx.lineTo(9, 8); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function drawSh(ctx, x, y, r, a = 0.32) {
   ctx.fillStyle = `rgba(8,5,18,${a})`;
   ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.36, 0, 0, TAU); ctx.fill();
@@ -959,4 +2272,4 @@ export function drawMinion(ctx, m, t) {
   ctx.restore();
 }
 
-export default { spawnEnemy, updateDirector, update, damageEnemy, applyAilment, updateBeams, drawBeams, draw, drawEnemy, drawMinion, DEFS };
+export default { spawnEnemy, updateDirector, update, damageEnemy, applyAilment, updateBeams, drawBeams, draw, drawEnemy, drawMinion, bossBarInfo, DEFS };

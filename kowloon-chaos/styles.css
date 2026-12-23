@@ -132,6 +132,37 @@ canvas{display:block}
   transition:width .25s ease-out;
   box-shadow:0 0 14px rgba(255,23,68,.6);
 }
+/* per-boss bar skins */
+#boss-bar[data-boss="duo"] #boss-fill{
+  background:linear-gradient(90deg,#ff2a85,#ff8ac2 45%,#00e5ff);
+  box-shadow:0 0 14px rgba(255,42,133,.65);
+}
+#boss-bar[data-boss="bossjacky"] #boss-fill{
+  background:linear-gradient(90deg,#ffc400,#ff6d3a 60%,#ff1744);
+  box-shadow:0 0 14px rgba(255,196,0,.6);
+}
+
+/* Boss intro banner — slams in under the boss bar, rides --bcol accent */
+#boss-banner{
+  position:absolute;top:150px;left:50%;
+  transform:translateX(-50%);
+  text-align:center;pointer-events:none;z-index:6;
+}
+#bb-cn{
+  font-size:44px;font-weight:700;letter-spacing:6px;color:var(--cream,#fdf6e3);
+  text-shadow:0 0 22px var(--bcol,#ff1744),0 3px 0 var(--ink),0 5px 0 rgba(0,0,0,.55);
+}
+#bb-en{
+  font-size:15px;font-weight:700;letter-spacing:8px;color:var(--bcol,#ff1744);
+  text-shadow:0 0 14px var(--bcol,#ff1744),0 2px 0 var(--ink);
+  margin-top:4px;
+}
+#boss-banner.bannerin{animation:bannerin .7s cubic-bezier(.2,1.6,.35,1);}
+@keyframes bannerin{
+  0%{transform:translateX(-50%) translateY(-30px) scale(.6);opacity:0;filter:blur(4px);}
+  55%{opacity:1;filter:blur(0);}
+  100%{transform:translateX(-50%) translateY(0) scale(1);opacity:1;}
+}
 
 /* Hint */
 #hint{

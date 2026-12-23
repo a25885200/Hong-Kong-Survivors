@@ -133,6 +133,73 @@ const SFX = {
     tone({ f: 310, f2: 140, type: 'triangle', dur: 0.11, vol: 0.06 });
     noise({ f0: 3200, f1: 5400, dur: 0.1, vol: 0.06, q: 2, delay: 0.035 });
   },
+  /* ============================================================
+     NEW-FOE & NEW-BOSS BANK — one signature per new threat:
+     metallic knife, EV whine, boar paw, spit, shirt-whip cloth
+     snap, breakdance spin, sonic heart-wave, spotlight, kung-fu
+     punches / flying kick / prop toss.
+     ============================================================ */
+  /* 古惑仔 knife — butterfly-knife flick glint into a wet metallic arc. */
+  knifeslash() {
+    noise({ f0: 2400, f1: 5600, dur: 0.1, vol: 0.16, q: 2.2 });
+    tone({ f: 2600, f2: 1150, type: 'square', dur: 0.09, vol: 0.07 });
+    tone({ f: 720, f2: 190, type: 'sawtooth', dur: 0.1, vol: 0.06 });
+  },
+  /* Teslun rev-up — electric motor whine ramp with inverter shimmer. */
+  evrev() {
+    tone({ f: 170, f2: 760, type: 'sawtooth', dur: 0.8, vol: 0.09 });
+    tone({ f: 340, f2: 1520, type: 'sine', dur: 0.8, vol: 0.05 });
+    noise({ f0: 3000, f1: 6400, dur: 0.72, vol: 0.04, q: 3 });
+  },
+  /* Wild boar paw — front hoof scraping tarmac + a deep grunt. */
+  boarpaw() {
+    noise({ f0: 520, f1: 170, dur: 0.16, vol: 0.18, q: 1.2 });
+    tone({ f: 132, f2: 58, type: 'square', dur: 0.15, vol: 0.11 });
+    tone({ f: 66, f2: 40, dur: 0.2, vol: 0.08, delay: 0.05 });
+  },
+  /* 白卡佬 spit — wet blort launch. */
+  spit() {
+    tone({ f: 520, f2: 170, type: 'triangle', dur: 0.09, vol: 0.11 });
+    noise({ f0: 1500, f1: 480, dur: 0.07, vol: 0.08 });
+  },
+  /* Shirt whip — heavy cloth snap, lower and flabbier than the duster. */
+  shirtwhip() {
+    noise({ f0: 680, f1: 2100, dur: 0.14, vol: 0.15, q: 1.3 });
+    tone({ f: 290, f2: 140, type: 'triangle', dur: 0.11, vol: 0.06 });
+  },
+  /* Uncle Ho breakdance spin — vinyl-scratch whoosh loop. */
+  breakspin() {
+    noise({ f0: 260, f1: 950, dur: 0.6, vol: 0.13, q: 0.9 });
+    tone({ f: 140, f2: 330, type: 'sawtooth', dur: 0.55, vol: 0.06 });
+    noise({ f0: 2600, f1: 900, dur: 0.4, vol: 0.05, q: 1.4, delay: 0.16 });
+  },
+  /* Nana sonic heart-wave — twin sine sweep with a heartbeat thump. */
+  sonich() {
+    tone({ f: 920, f2: 175, type: 'sine', dur: 0.5, vol: 0.17 });
+    tone({ f: 1380, f2: 262, type: 'sine', dur: 0.44, vol: 0.1, delay: 0.045 });
+    tone({ f: 90, f2: 45, dur: 0.22, vol: 0.2, delay: 0.02 });
+  },
+  /* Nana spotlight — charge tick into a beam ignition. */
+  spotl() {
+    tone({ f: 660, f2: 1320, type: 'triangle', dur: 0.22, vol: 0.09 });
+    noise({ f0: 2400, f1: 4400, dur: 0.2, vol: 0.05 });
+    tone({ f: 110, f2: 66, type: 'sawtooth', dur: 0.3, vol: 0.12, delay: 0.18 });
+  },
+  /* Jackie punch — sharp wing-chun snap. */
+  kfpunch() {
+    noise({ f0: 950, f1: 2700, dur: 0.07, vol: 0.13, q: 1.5 });
+    tone({ f: 245, f2: 92, type: 'square', dur: 0.06, vol: 0.08 });
+  },
+  /* Jackie flying kick — leap whoosh with a body-weight saw glide. */
+  kfkick() {
+    noise({ f0: 380, f1: 1900, dur: 0.3, vol: 0.16, q: 1.1 });
+    tone({ f: 200, f2: 540, type: 'sawtooth', dur: 0.26, vol: 0.07 });
+  },
+  /* Jackie prop toss — wooden stool clatter launch. */
+  propthrow() {
+    tone({ f: 820, f2: 390, type: 'square', dur: 0.07, vol: 0.09 });
+    noise({ f0: 1800, f1: 680, dur: 0.09, vol: 0.08 });
+  },
 };
 function A_clink() { tone({ f: 1500, f2: 1100, type: 'square', dur: 0.06, vol: 0.09 }); }
 

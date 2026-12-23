@@ -4,6 +4,7 @@
    ============================================================ */
 import { TAU, clamp, fmtTime } from './engine.js';
 import { WEAPONS } from './weapons.js';
+import E from './enemies.js';
 import { CFG } from './config.js';
 import A from './audio.js';
 
@@ -39,6 +40,7 @@ export const UI = {
     el.hpWrap = $('#hp-wrap');
     el.timer = $('#timer-txt'); el.kills = $('#kill-txt');
     el.bossBar = $('#boss-bar'); el.bossFill = $('#boss-fill'); el.bossName = $('#boss-name');
+    el.bossBanner = $('#boss-banner'); el.bbCn = $('#bb-cn'); el.bbEn = $('#bb-en');
     el.slots = [...document.querySelectorAll('.belt-slot')];
     el.medalCv = $('#medal-canvas'); el.medalName = $('#medal-name');
     el.kcS1 = $('#kc-s1'); el.kcS2 = $('#kc-s2');
@@ -56,7 +58,7 @@ export const UI = {
     document.querySelectorAll('#stats-rows .sp-v').forEach(v => { el.spV[v.dataset.k] = v; });
     document.querySelectorAll('#stats-rows .sp-ic').forEach(cv => this.paintIcon(cv.dataset.ic, cv.getContext('2d'), 24));
     el.statsTab.addEventListener('click', () => this.toggleStats());
-    this.last = { lv: -1, hp: -1, sh: -1, hpMax: 0, time: '', kills: -1, wpn: -1, beltN: -1, boss: -1, s1p: -1, s2p: -1, s1r: null, s2r: null, q1: -1, q2: -1, d1: false, d2: false, pipN: -1, syn: '', hintFade: false, sp: {} };
+    this.last = { lv: -1, hp: -1, sh: -1, hpMax: 0, time: '', kills: -1, wpn: -1, beltN: -1, boss: -1, s1p: -1, s2p: -1, s1r: null, s2r: null, q1: -1, q2: -1, d1: false, d2: false, pipN: -1, syn: '', hintFade: false, bossIntro: '', sp: {} };
 
     // belt slot clicks — slot index 0-3
     el.slots.forEach((s, i) => s.addEventListener('click', () => { if (i < G.belt.length && G.state === 'play') this.hooks.onSwap(i); }));
@@ -226,12 +228,34 @@ export const UI = {
     const ts = fmtTime(G.time);
     if (ts !== L.time) { L.time = ts; el.timer.textContent = ts; }
     if (G.kills !== L.kills) { L.kills = G.kills; el.kills.textContent = G.kills; }
-    // boss bar
-    if (G.boss && G.boss.hp > 0) {
+    // boss bar — descriptor from enemies.bossBarInfo (duo aggregates HP)
+    const bi = E.bossBarInfo(G);
+    if (bi) {
       el.bossBar.classList.remove('hidden');
-      el.bossName.textContent = G.boss.type === 'bossvan' ? '紅VAN霸王 · TURBO RED MINIBUS' : '點心皇 · KING OF DIM SUM';
-      el.bossFill.style.width = clamp(G.boss.hp / G.boss.maxHp * 100, 0, 100) + '%';
-    } else el.bossBar.classList.add('hidden');
+      el.bossBar.dataset.boss = bi.key;
+      if (bi.name !== L.boss) { L.boss = bi.name; el.bossName.textContent = bi.name; }
+      el.bossFill.style.width = clamp(bi.frac * 100, 0, 100) + '%';
+    } else {
+      el.bossBar.classList.add('hidden');
+      L.boss = -1;
+    }
+    // boss intro banner — DOM-driven (Particles.callout is disabled)
+    if (G.bossIntroT > 0 && G.bossIntro) {
+      const bn = G.bossIntro;
+      if (bn.cn !== L.bossIntro) {
+        L.bossIntro = bn.cn;
+        el.bbCn.textContent = bn.cn;
+        el.bbEn.textContent = bn.en || '';
+        el.bossBanner.style.setProperty('--bcol', bn.col || '#ff1744');
+        el.bossBanner.classList.remove('hidden');
+        el.bossBanner.classList.remove('bannerin');
+        void el.bossBanner.offsetWidth;
+        el.bossBanner.classList.add('bannerin');
+      }
+    } else if (L.bossIntro !== '') {
+      L.bossIntro = '';
+      el.bossBanner.classList.add('hidden');
+    }
     // weapon change refresh
     if (p.wpn !== L.wpn) { L.wpn = p.wpn; this.paintMedal(G); this.paintBelt(G); }
     // belt grew (new weapon equipped) → repaint slots

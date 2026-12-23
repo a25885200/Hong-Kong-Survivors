@@ -943,12 +943,12 @@ export const W = {
       pr.t += dt;
       if (pr.hitCd > 0) pr.hitCd -= dt;
       if (pr.t >= pr.life) {
-        if (pr.kind === 'siumai' || pr.kind === 'curry' || pr.kind === 'chair' || pr.kind === 'bottle') this._land(G, pr);
+        if (pr.kind === 'siumai' || pr.kind === 'curry' || pr.kind === 'chair' || pr.kind === 'bottle' || pr.kind === 'prop') this._land(G, pr);
         else pr.alive = false;
         continue;
       }
       // lob arc
-      if (pr.kind === 'curry' || pr.kind === 'siumai' || pr.kind === 'chair' || pr.kind === 'bottle') {
+      if (pr.kind === 'curry' || pr.kind === 'siumai' || pr.kind === 'chair' || pr.kind === 'bottle' || pr.kind === 'prop') {
         pr.z += pr.vz * dt; pr.vz -= pr.g * dt;
         pr.x += pr.vx * dt; pr.y += pr.vy * dt;
         pr.rot += pr.vrot * dt;
@@ -1004,8 +1004,9 @@ export const W = {
         if (pr.y < 14 || pr.y > 2686) { pr.vy *= -1; pr.y = clamp(pr.y, 14, 2686); }
         if (pr.kind === 'mahjong') { A.sfx('tilehit'); Particles.sparks(pr.x, pr.y, '#00e5ff', 3, 180); }
       }
-      // mahjong tile wall conversion
-      if (wall && pr.hostile) {
+      // mahjong tile wall conversion (siumai + saliva only — flying props
+      // pass overhead instead of being swatted into player homing tiles)
+      if (wall && (pr.kind === 'siumai' || pr.kind === 'saliva')) {
         const wx = Math.cos(wall.da), wy = Math.sin(wall.da);
         const rx = pr.x - wall.x, ry = pr.y - wall.y;
         const along = rx * wx + ry * wy;
@@ -1025,8 +1026,15 @@ export const W = {
       }
       // collisions
       if (pr.hostile) {
-        if (pr.kind === 'siumai' && dist2(pr.x, pr.y, p.x, p.y - 6) < (14 + p.r) * (14 + p.r) && p.dashT <= 0 && p.iframe <= 0) {
-          pr.alive = false; this._land(G, pr, true);
+        if (dist2(pr.x, pr.y, p.x, p.y - 6) < (14 + p.r) * (14 + p.r) && p.dashT <= 0 && p.iframe <= 0) {
+          if (pr.kind === 'siumai' || pr.kind === 'prop') {
+            this._land(G, pr, true);
+          } else if (pr.kind === 'saliva') {
+            pr.alive = false;
+            G.hurt(pr.dmg, true);
+            Particles.fizz(pr.x, pr.y, 4);
+            A.sfx('spit');
+          }
         }
       } else {
         for (const e of G.enemies) {
@@ -1150,6 +1158,15 @@ export const W = {
         }
       }
       pr.alive = false;
+    } else if (pr.kind === 'prop') {
+      // Jackie's stool slam — small landing AoE that only bites on a
+      // natural landing (a direct body-block hit already resolved above)
+      A.sfx('tilehit');
+      Particles.dust(pr.x, pr.y, 5);
+      Particles.ring(pr.x, pr.y, '#e8232f', 66, 6);
+      const p = G.player;
+      if (!direct && dist(p.x, p.y, pr.x, pr.y) < 66 + p.r && p.dashT <= 0 && p.iframe <= 0) G.hurt(pr.dmg, true);
+      pr.alive = false;
     } else { // siumai
       A.sfx('boom');
       Particles.ring(pr.x, pr.y, '#ffd54a', 95, 7);
@@ -1166,7 +1183,7 @@ export const W = {
     const bounds = getViewBounds(G, 128);
     for (const pr of projPool.active) {
       if (!pr.alive) continue;
-      const zz = (pr.kind === 'curry' || pr.kind === 'siumai' || pr.kind === 'chair' || pr.kind === 'bottle') ? pr.z : 0;
+      const zz = (pr.kind === 'curry' || pr.kind === 'siumai' || pr.kind === 'chair' || pr.kind === 'bottle' || pr.kind === 'prop') ? pr.z : 0;
       if (!inView(pr.x, pr.y - zz, pr.r + 24, bounds)) continue;
       ctx.save();
       if (zz > 4) drawShadow(ctx, pr.x, pr.y + 4, pr.r * 0.9, 0.25);
@@ -1339,6 +1356,30 @@ export const W = {
           ctx.beginPath(); ctx.arc(0, -6, 5, Math.PI, 0); ctx.fill();
           ctx.fillStyle = '#c62828';
           ctx.beginPath(); ctx.arc(0, -8, 1.8, 0, TAU); ctx.fill();
+          break;
+        }
+        case 'saliva': {
+          // shirt-man droplet — green gloss bead stretched along flight
+          ctx.rotate(Math.atan2(pr.vy, pr.vx));
+          ctx.fillStyle = '#7dffb8';
+          ctx.beginPath(); ctx.ellipse(0, 0, 8, 5, 0, 0, TAU); ctx.fill();
+          ctx.strokeStyle = INK; ctx.lineWidth = 1.8; ctx.stroke();
+          ctx.fillStyle = 'rgba(255,255,255,0.75)';
+          ctx.beginPath(); ctx.arc(-2, -1.5, 1.8, 0, TAU); ctx.fill();
+          break;
+        }
+        case 'prop': {
+          // Jackie's stool — tumbling mini red stool
+          ctx.rotate(pr.rot);
+          ctx.fillStyle = '#e8232f';
+          ctx.beginPath(); ctx.roundRect(-10, -5, 20, 6, 2.5); ctx.fill();
+          ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
+          ctx.strokeStyle = '#a01020'; ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-7, 1); ctx.lineTo(-9, 8);
+          ctx.moveTo(7, 1); ctx.lineTo(9, 8);
+          ctx.moveTo(0, 1); ctx.lineTo(0, 8);
+          ctx.stroke();
           break;
         }
         case 'homing': {
@@ -1992,6 +2033,60 @@ export const W = {
     }
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.stroke();
 
+    // ---- enemy attack descriptors (e.atkDbg — published by the
+    //      sprint AI in the SAME frame the hitbox resolves) ----
+    ctx.strokeStyle = 'rgba(255,45,90,0.9)';
+    ctx.fillStyle = 'rgba(255,45,90,0.14)';
+    ctx.lineWidth = 1.6;
+    for (const e of G.enemies) {
+      if (e.hp <= 0 || !e.atkDbg) continue;
+      const db = e.atkDbg;
+      if (db.kind === 'arc') {
+        // swept band this frame — fill + leading-edge ray
+        ctx.beginPath();
+        ctx.arc(db.x, db.y, db.rO, db.lo, db.hi);
+        ctx.arc(db.x, db.y, db.rI, db.hi, db.lo, true);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(db.x + Math.cos(db.hi) * db.rI, db.y + Math.sin(db.hi) * db.rI);
+        ctx.lineTo(db.x + Math.cos(db.hi) * db.rO, db.y + Math.sin(db.hi) * db.rO);
+        ctx.stroke();
+      } else if (db.kind === 'lane') {
+        ctx.save();
+        ctx.translate(db.x, db.y); ctx.rotate(db.ang);
+        ctx.strokeRect(db.r0 || e.r * 0.6, -db.w / 2, db.len, db.w);
+        ctx.restore();
+      } else if (db.kind === 'ring') {
+        ctx.beginPath(); ctx.arc(db.x, db.y, db.r, 0, TAU); ctx.stroke();
+      } else if (db.kind === 'sweep') {
+        // circle + the rotating leg ray that IS the hitbox
+        ctx.beginPath(); ctx.arc(db.x, db.y, db.r, 0, TAU); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(db.x, db.y);
+        ctx.lineTo(db.x + Math.cos(db.ang) * db.r, db.y + Math.sin(db.ang) * db.r);
+        ctx.stroke();
+      } else if (db.kind === 'waves') {
+        for (const r of db.rs) { ctx.beginPath(); ctx.arc(db.x, db.y, r, 0, TAU); ctx.stroke(); }
+      } else if (db.kind === 'cone') {
+        ctx.beginPath();
+        ctx.moveTo(db.x, db.y);
+        ctx.arc(db.x, db.y, db.r, db.ang - db.hw, db.ang + db.hw);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else if (db.kind === 'target') {
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath(); ctx.arc(db.x, db.y, db.r, 0, TAU); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(db.x - 14, db.y); ctx.lineTo(db.x + 14, db.y);
+        ctx.moveTo(db.x, db.y - 14); ctx.lineTo(db.x, db.y + 14);
+        ctx.stroke();
+      } else if (db.kind === 'fly') {
+        ctx.beginPath(); ctx.arc(db.x, db.y - (db.z || 0), db.r, 0, TAU); ctx.stroke();
+        ctx.beginPath(); ctx.arc(db.x, db.y, 6, 0, TAU); ctx.stroke();
+      }
+    }
+    ctx.lineWidth = 1.4;
+
     // ---- melee primary FX ----
     for (const f of G.primaryFx) {
       const k = clamp(f.t / f.life, 0, 1);
@@ -2052,7 +2147,7 @@ export const W = {
     ctx.strokeStyle = 'rgba(0,229,255,0.55)';
     for (const pr of projPool.active) {
       if (!pr.alive) continue;
-      const zz = (pr.kind === 'curry' || pr.kind === 'siumai' || pr.kind === 'chair' || pr.kind === 'bottle') ? pr.z : 0;
+      const zz = (pr.kind === 'curry' || pr.kind === 'siumai' || pr.kind === 'chair' || pr.kind === 'bottle' || pr.kind === 'prop') ? pr.z : 0;
       ctx.beginPath(); ctx.arc(pr.x, pr.y - zz, pr.r, 0, TAU); ctx.stroke();
     }
 
@@ -2108,4 +2203,5 @@ export const W = {
 };
 
 W.projPool = projPool;
+W.spawnProj = spawnProj;
 export default W;
