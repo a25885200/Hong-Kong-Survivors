@@ -106,6 +106,7 @@ export function updateDirector(G, dt) {
 
 /* ---------------- damage ---------------- */
 const WEAPON_BASE_CHANCE = { 0: 0.35, 1: 1, 2: 1, 3: 0.40, 4: 0.35, 5: 0.40, 6: 1, 8: 1 };
+const BLEED_BASE_MAX_STACKS = 5;
 
 export function applyAilment(G, e, weaponIndex, hitDmg = 0) {
   if (!e || e.hp <= 0 || weaponIndex === undefined) return;
@@ -127,22 +128,30 @@ export function applyAilment(G, e, weaponIndex, hitDmg = 0) {
         if (dist2(e.x, e.y, other.x, other.y) > 260 * 260) continue;
         G.zaps = G.zaps || [];
         G.zaps.push({ x1: e.x, y1: e.y - 8, x2: other.x, y2: other.y - 8, t: 0.18, seed: rand(10) });
-        damageEnemy(G, other, chainDamage, { src: 'shock', ang: Math.atan2(other.y - e.y, other.x - e.x), kb: 0.45 });
+        damageEnemy(G, other, chainDamage, { src: 'shock', ang: Math.atan2(e.y - other.y, e.x - other.x), kb: 0.45 });
         chained++;
       }
       G.cam.addShake(3);
       A.sfx('zap');
       break;
     }
-    case 'bleed':
+    case 'bleed': {
+      const bleedDpsPerStack = W.pool(G, weaponIndex) * 0.1 * effect;
+      const maxStacks = Math.ceil(BLEED_BASE_MAX_STACKS * effect);
       e.bleedT = 4.5 * duration;
-      e.bleedDps = (e.bleedDps || 0) + 4.5 * effect;
-      e.bleedStacks = (e.bleedStacks || 0) + 1;
+      const stacks = e.bleedStacks || 0;
+      if (stacks < maxStacks) {
+        e.bleedDps = (e.bleedDps || 0) + bleedDpsPerStack;
+        e.bleedStacks = stacks + 1;
+      }
       break;
-    case 'poison':
+    }
+    case 'poison': {
+      const poisonDps = W.pool(G, weaponIndex) * effect;
       e.poisonT = Math.max(e.poisonT || 0, 5 * duration);
-      e.poisonDps = Math.max(e.poisonDps || 0, 3.8 * effect);
+      e.poisonDps = Math.max(e.poisonDps || 0, poisonDps);
       break;
+    }
     case 'slow':
       e.slowT = Math.max(e.slowT || 0, 3.8 * duration);
       break;
@@ -158,7 +167,7 @@ export function applyAilment(G, e, weaponIndex, hitDmg = 0) {
       break;
     case 'crush': {
       const crushDamage = hitDmg * (0.55 * effect);
-      damageEnemy(G, e, crushDamage, { src: 'crush', ang: Math.atan2(e.y - G.player.y, e.x - G.player.x), kb: 1.8, heavy: true });
+      damageEnemy(G, e, crushDamage, { src: 'crush', ang: Math.atan2(G.player.y - e.y, G.player.x - e.x), kb: 1.8, heavy: true });
       G.cam.addShake(7);
       A.sfx('clang');
       break;
@@ -167,6 +176,13 @@ export function applyAilment(G, e, weaponIndex, hitDmg = 0) {
   G.ailmentPop = G.ailmentPop || true;
 }
 
+/* Unified damage entry point.
+   opt.ang convention — direction FROM the enemy TOWARD the attacker:
+     · shield check: enemy blocked when it FACES the attacker
+     · knockback:    pushed along ang + π (away from the attacker)
+     · contact FX:   spark fan placed at the hurtbox edge facing the weapon
+   Callers that used to pass source→enemy angles now pass the flipped
+   enemy→source vector, so one convention serves every weapon. */
 export function damageEnemy(G, e, dmg, opt = {}) {
   if (!e.alive && e.hp <= 0) return;
   let d = dmg;
@@ -183,8 +199,18 @@ export function damageEnemy(G, e, dmg, opt = {}) {
   const crit = opt.crit !== undefined ? !!opt.crit : Math.random() < cc;
   if (crit) d *= (G.stats.critDmg !== undefined ? G.stats.critDmg : 1.85);
   e.hp -= d; e.flash = 0.06;
+  // knockback = AWAY from the attacker (ang points at the attacker)
   const kb = e.kb * (opt.kb ?? 1);
-  e.kx += Math.cos(angToAtt) * kb; e.ky += Math.sin(angToAtt) * kb;
+  e.kx -= Math.cos(angToAtt) * kb; e.ky -= Math.sin(angToAtt) * kb;
+  /* Contact-point impact juice — a directional spark fan at the exact spot
+     the weapon edge crosses the hurtbox, plus a throttled micro hit-stop on
+     heavy/crit blows so the impact punches without stuttering fast weapons. */
+  if (opt.heavy || crit) {
+    const cx = e.x + Math.cos(angToAtt) * e.r * 0.85;
+    const cy = e.y + Math.sin(angToAtt) * e.r * 0.85 - 6;
+    Particles.sparks(cx, cy, crit ? '#ffd54a' : '#ffe9a0', crit ? 4 : 3, 240);
+    if ((G.hitstopCd || 0) <= 0) { G.hitstopCd = 0.14; G.hitstop = Math.max(G.hitstop, 0.018); }
+  }
   if (crit || e.boss) Particles.dnum(e.x + rand(-6, 6), e.y - e.r - 4, Math.round(d), crit ? '#ffd54a' : (opt.src === 'tal' ? '#ffe9a0' : '#fff'), crit);
   if (crit) { A.sfx('crit'); if (opt.src !== 'bottle') G.cam.addShake(3); } else hitSfx('hit');
   if (opt.heavy) {
@@ -232,8 +258,15 @@ function killEnemy(G, e, opt) {
   dropPickups(G, e, e.xp);
   // Ghost-Money Vortex converts fallen foes into hopping jiangshi —
   // "More Spirits" summon stacks add conversion rolls + raise the cap.
+  /* Ghost-Money vortex conversion — tested against the vortex's DRAWN
+     ellipse metric (rx=r, ry=0.75r), not a circle wider than the storm. */
   const v = G.vortex;
-  if (v && v.t > 0 && dist(e.x, e.y, v.x, v.y) < v.r && G.stats) {
+  let inVortex = false;
+  if (v && v.t > 0 && G.stats) {
+    const vdx = (e.x - v.x) / v.r, vdy = (e.y - v.y) / (v.r * 0.75);
+    inVortex = vdx * vdx + vdy * vdy < 1;
+  }
+  if (inVortex) {
     const sc = CFG.summon;
     const summons = G.stats.summons || 0;
     const cap = sc.minionCap + rollFractionalCount(sc.capPerStack * summons);

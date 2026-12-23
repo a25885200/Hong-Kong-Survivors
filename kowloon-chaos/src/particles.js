@@ -2,9 +2,16 @@
    PARTICLES — pooled comic VFX: sparks, confetti, damage numbers,
    starburst callouts, shockwave rings, glass, smoke, steam,
    joss paper, dash afterimages. Puddles live on G.puddles.
+
+   Primary-attack identity types (weapon choreography bank):
+     feather — drifting duster plumage (sway-fall, air layer)
+     juice   — butcher meat-juice droplets (ox cleaver, air layer)
+     dust    — street grit puffs kicked by heavy slams (stool, ground layer)
+     crack   — ink floor-crack decals radiating from an impact (ground layer)
    ============================================================ */
 import { Pool, TAU, rand, randi, pick, clamp, getViewBounds, inView } from './engine.js';
 
+const INK = '#120d1d';
 const P = [];
 const pool = new Pool(() => ({ alive: false }), 900);
 
@@ -67,6 +74,49 @@ export const Particles = {
     this._add({ type: 'after', x, y, vx: 0, vy: 0, g: 0, life: 0.32, size: 1, rot: ang, layer: 1 });
   },
 
+  /* drifting duster plumage — the feather-duster whip's signature: soft
+     flutter-fall with lateral sway, spun off the lash line on every snap */
+  feather(x, y, ang, n = 4) {
+    const cols = ['#ff8ac2', '#ffd54a', '#fdf6e3', '#9fd8ff', '#ff8ac2'];
+    for (let i = 0; i < n; i++) {
+      const a = ang + rand(-1.4, 1.4), v = rand(70, 300);
+      this._add({
+        type: 'feather', x: x + rand(-8, 8), y: y + rand(-8, 8),
+        vx: Math.cos(a) * v, vy: Math.sin(a) * v - rand(30, 120), g: 240,
+        life: rand(0.6, 1.15), size: rand(3.5, 6.5), color: pick(cols),
+        rot: a, vrot: rand(-5, 5), seed: rand(10), layer: 1,
+      });
+    }
+  },
+  /* butcher meat-juice droplets — the ox cleaver's signature: heavy gravity,
+     dark red body with a wet highlight */
+  juice(x, y, n = 6) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(TAU), v = rand(90, 340);
+      this._add({
+        type: 'juice', x, y: y - 4, vx: Math.cos(a) * v, vy: Math.sin(a) * v - rand(40, 160), g: 760,
+        life: rand(0.3, 0.55), size: rand(2, 4.2), color: pick(['#e53950', '#c62828', '#ff2a3c']),
+        rot: a, vrot: 0, layer: 1,
+      });
+    }
+  },
+  /* street grit puffs — ground-layer dust kicked out by heavy slams */
+  dust(x, y, n = 6) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(TAU), v = rand(30, 150);
+      this._add({
+        type: 'dust', x: x + rand(-10, 10), y: y + rand(-6, 6),
+        vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.5, g: -14,
+        life: rand(0.45, 0.85), size: rand(6, 13), color: pick(['rgba(201,160,106,0.55)', 'rgba(178,142,96,0.5)', 'rgba(224,196,150,0.5)']),
+        rot: 0, vrot: 0, layer: 0,
+      });
+    }
+  },
+  /* ink floor-crack decal — deterministic jagged radial cracks that fade */
+  crack(x, y, seed, r = 60) {
+    this._add({ type: 'crack', x, y, vx: 0, vy: 0, g: 0, life: 0.6, size: r, color: INK, rot: seed, vrot: 0, layer: 0 });
+  },
+
   syrup(G, x, y) {
     if (G.puddles.length > 40) G.puddles.shift();
     G.puddles.push({ x, y, r: rand(38, 50), t: 0, life: 4.2 });
@@ -87,6 +137,7 @@ export const Particles = {
       p.rot += p.vrot * dt;
       if (p.type === 'paper') { p.vx += Math.sin(p.t * 9 + p.rot) * 30 * dt; }
       if (p.type === 'fizz') { p.vx += Math.sin(p.t * 12 + p.rot) * 26 * dt; } // foam wobble
+      if (p.type === 'feather') { p.vx += Math.sin(p.t * 7 + p.seed * 6) * 90 * dt; p.vy = Math.min(p.vy, 120); p.rot += p.vrot * 0.4 * dt; } // feather flutter
     }
     pool.sweep();
     let w = 0; for (let i = 0; i < P.length; i++) if (P[i].alive) P[w++] = P[i]; P.length = w;
@@ -154,6 +205,32 @@ export const Particles = {
           roundCapsule(ctx, 0, 0, 13, 17); ctx.fill();
           ctx.restore(); break;
         }
+        case 'feather': {
+          // drifting duster plumage — a soft vane with a centre quill and
+          // a slow flutter-spin, fading out as it settles
+          ctx.save(); ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot + Math.sin(p.t * 6 + p.seed * 5) * 0.6);
+          ctx.globalAlpha = k > 0.65 ? (1 - k) / 0.35 : 1;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.size, p.size * 0.42, 0, 0, TAU); ctx.fill();
+          ctx.strokeStyle = 'rgba(18,13,29,0.45)'; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(-p.size, 0); ctx.lineTo(p.size * 0.9, 0); ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 0.9;
+          ctx.beginPath(); ctx.moveTo(-p.size * 0.6, -p.size * 0.18); ctx.lineTo(p.size * 0.5, -p.size * 0.18); ctx.stroke();
+          ctx.restore(); break;
+        }
+        case 'juice': {
+          // butcher meat-juice droplet — squashed along its fall vector
+          ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+          ctx.globalAlpha = 1 - k * k;
+          const st = 1 + clamp(Math.abs(p.vy) / 600, 0, 0.8);
+          ctx.fillStyle = p.color;
+          ctx.beginPath(); ctx.ellipse(0, 0, p.size * st, p.size, 0, 0, TAU); ctx.fill();
+          ctx.fillStyle = 'rgba(255,150,160,0.65)';
+          ctx.beginPath(); ctx.arc(-p.size * 0.3, -p.size * 0.3, p.size * 0.32, 0, TAU); ctx.fill();
+          ctx.restore(); break;
+        }
         case 'dnum': this._drawDnum(ctx, p, k); break;
       }
     }
@@ -175,16 +252,54 @@ export const Particles = {
       ctx.beginPath(); ctx.ellipse(pd.x - r * 0.3, pd.y - r * 0.24, r * 0.2, r * 0.09, -0.4, 0, TAU); ctx.fill();
       ctx.restore();
     }
-    // rings
+    // ground-layer particles: shockwave rings, slam dust, floor cracks
     for (const p of P) {
-      if (!p.alive || p.layer !== 0 || p.type !== 'ring' || !inView(p.x, p.y, p.maxR, bounds)) continue;
+      if (!p.alive || p.layer !== 0) continue;
       const k = p.t / p.life;
-      const r = p.maxR * (0.25 + 0.75 * (1 - Math.pow(1 - k, 2.2)));
-      ctx.save(); ctx.globalAlpha = 1 - k;
-      ctx.strokeStyle = p.color; ctx.lineWidth = p.size * (1 - k * 0.7);
-      ctx.beginPath(); ctx.ellipse(p.x, p.y, r, r * 0.72, 0, 0, TAU); ctx.stroke();
-      ctx.restore();
+      if (p.type === 'ring') {
+        if (!inView(p.x, p.y, p.maxR, bounds)) continue;
+        const r = p.maxR * (0.25 + 0.75 * (1 - Math.pow(1 - k, 2.2)));
+        ctx.save(); ctx.globalAlpha = 1 - k;
+        ctx.strokeStyle = p.color; ctx.lineWidth = p.size * (1 - k * 0.7);
+        ctx.beginPath(); ctx.ellipse(p.x, p.y, r, r * 0.72, 0, 0, TAU); ctx.stroke();
+        ctx.restore();
+      } else if (p.type === 'dust') {
+        if (!inView(p.x, p.y, p.size * 2, bounds)) continue;
+        ctx.save(); ctx.globalAlpha = (1 - k) * 0.85;
+        ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.ellipse(p.x, p.y, p.size * (0.7 + k * 1.3), p.size * 0.62 * (0.7 + k * 1.3), 0, 0, TAU); ctx.fill();
+        ctx.restore();
+      } else if (p.type === 'crack') {
+        if (!inView(p.x, p.y, p.size * 1.3, bounds)) continue;
+        this._drawCrack(ctx, p, k);
+      }
     }
+  },
+
+  /* deterministic jagged radial cracks — seeded per impact so a slam's
+     floor damage reads as its own decal instead of a generic ring */
+  _drawCrack(ctx, p, k) {
+    const seed = p.rot;
+    const n = 6;
+    const grow = 0.35 + 0.65 * Math.min(1, k * 4); // snap open fast, then hold
+    ctx.save(); ctx.translate(p.x, p.y);
+    ctx.globalAlpha = k > 0.6 ? (1 - k) / 0.4 : 1;
+    ctx.strokeStyle = INK; ctx.lineWidth = 2.6 * (1 - k * 0.5); ctx.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      const a = seed * 7 + (i / n) * TAU + Math.sin(seed * 3 + i * 2.7) * 0.4;
+      const len = p.size * (0.55 + 0.45 * ((Math.sin(seed * 5 + i * 3.1) + 1) / 2));
+      let px = Math.cos(a) * 4, py = Math.sin(a) * 4 * 0.6;
+      ctx.beginPath(); ctx.moveTo(px, py);
+      let cx = px, cy = py;
+      for (let j = 1; j <= 3; j++) {
+        const seg = (len * j / 3) * grow;
+        const ja = a + Math.sin(seed * 9 + i * 4 + j * 2.3) * 0.34;
+        cx = Math.cos(ja) * seg; cy = Math.sin(ja) * seg * 0.6;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
   },
 
   _drawDnum(ctx, p, k) {

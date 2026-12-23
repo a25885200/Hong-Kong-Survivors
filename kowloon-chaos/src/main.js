@@ -19,9 +19,10 @@ const STEP = 1 / 60;
 
 /* ---------------- game state ---------------- */
 const G = {
-  state: 'menu', time: 0, kills: 0, hitstop: 0, startWpn: 0,
+  state: 'menu', time: 0, kills: 0, hitstop: 0, hitstopCd: 0, dbgBoxes: false, startWpn: 0,
   player: null, enemies: [], pickups: [], minions: [], puddles: [], ebeams: [], props: [],
   vortex: null, stove: null, wall: null, cages: [], orb: { ang: 0 },
+  primaryFx: [], // live per-weapon melee animation objects (weapons.js choreography bank)
   boss: null, dir: { spawnT: 1.2, nextBoss: 120, bossCount: 0 },
   stats: null, wrate: [1, 1, 1, 1], wlv: [1, 1, 1, 1], wsk: null,
   wbase: null, wsm: null, // per-weapon flat Base Damage · Active Skill Damage Multiplier
@@ -47,8 +48,8 @@ function makePlayer() {
     launchPow: 1550, guill: false,
     sitT: 0, whirlT: 0, whirlAng: 0, spin: 0, spdBoostT: 0, frenzyT: 0, galeT: 0, galeAng: 0, bashCd: 0,
     frenzyMax: 4, // duration reference for the Fizz Overdrive HUD drain ring
-    whip: null,
-    swing: null, swingDir: 1, sq: makeSpring(), cloth: null, cursorAim: false,
+    swingDir: 1, // melee swing-direction alternation (cleaver / stool / ox chop)
+    sq: makeSpring(), cloth: null, cursorAim: false,
     xp: 0, xpNext: xpNext(1), lv: 1,
   };
   p.cloth = makeCloth(p);
@@ -77,7 +78,7 @@ function reset() {
   G.stack = {};                          // card-id → picks so far (stack badges)
   G.synSet = new Set();                  // weapon indices whose stat synergy is live
   G.belt = [G.startWpn];               // max 4 equipped weapon slots
-  G.time = 0; G.kills = 0; G.hitstop = 0; G.levelQueue = 0;
+  G.time = 0; G.kills = 0; G.hitstop = 0; G.hitstopCd = 0; G.levelQueue = 0;
   G.fanN = 0; G.flashT = 0; G.coinCd = 0; // clear run-scoped residue (talisman count, event wash)
   G.dir = { spawnT: 1.2, nextBoss: 120, bossCount: 0 };
   W.reset(G);
@@ -129,7 +130,7 @@ function hurtPlayer(dmg, fromEnemy = false) {
     for (const e of G.enemies) {
       if (e.hp <= 0) continue;
       if (dist(e.x, e.y, p.x, p.y) < 188 * G.stats.aoe + e.r) { // ★ wider counter-bash
-        E.damageEnemy(G, e, W.skillDmg(G, 5, 40 / 34), { src: 'bash', weapon: 5, ang: Math.atan2(e.y - p.y, e.x - p.x), kb: 1.8 });
+        E.damageEnemy(G, e, W.skillDmg(G, 5, 40 / 34), { src: 'bash', weapon: 5, ang: Math.atan2(p.y - e.y, p.x - e.x), kb: 1.8 });
         e.stunT = Math.max(e.stunT, 0.8);
       }
     }
@@ -624,6 +625,11 @@ function handleActions() {
     if (input.pressed('p')) {
       G.state = 'paused'; UI.showPause(G, true);
     }
+    // F3 — hitbox debug overlay (visual-to-collider alignment verification)
+    if (input.pressed('f3')) {
+      G.dbgBoxes = !G.dbgBoxes;
+      A.sfx('click');
+    }
   } else if (G.state === 'paused') {
     if (input.pressed('p')) { G.state = 'play'; UI.showPause(G, false); }
   } else if (G.state === 'levelup') {
@@ -641,6 +647,7 @@ function handleActions() {
 /* ---------------- tick & draw ---------------- */
 function tick(dt) {
   if (G.state === 'play' && G.hitstop > 0) { G.hitstop -= dt; G.cam.update(dt, G.player, G.vw, G.vh); return; }
+  if (G.hitstopCd > 0) G.hitstopCd -= dt; // throttle for impact micro hit-stop
   if (G.flashT > 0) G.flashT -= dt;
   handleActions();
   switch (G.state) {
@@ -756,6 +763,7 @@ function draw(t) {
   E.drawBeams(ctx, G, t);
   W.drawProjectiles(ctx, G);
   Particles.draw(ctx, G, 1);           // air particles, dnums, callouts
+  if (G.dbgBoxes) W.drawDebug(ctx, G, t); // F3 — live collision geometry overlay
   ctx.restore();
 
   // night vignette

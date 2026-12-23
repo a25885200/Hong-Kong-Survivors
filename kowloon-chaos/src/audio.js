@@ -101,6 +101,38 @@ const SFX = {
   homingv()  { tone({ f: 880, f2: 1320, type: 'triangle', dur: 0.1, vol: 0.1 }); tone({ f: 1100, f2: 1560, type: 'triangle', dur: 0.1, vol: 0.08, delay: 0.07 }); },
   cork()     { tone({ f: 520, f2: 150, type: 'square', dur: 0.07, vol: 0.1 }); noise({ f0: 2400, dur: 0.06, vol: 0.08, q: 2 }); },
   execute()  { tone({ f: 1568, f2: 784, type: 'triangle', dur: 0.2, vol: 0.15 }); tone({ f: 2093, dur: 0.16, vol: 0.08, delay: 0.06 }); },
+  /* --- primary-attack identity bank: one signature per remade weapon --- */
+  /* Neon cleaver — electric neon-tube swipe: filtered noise sweep + sawtooth
+     zap glide + a short high-voltage tick at the leading edge. */
+  neoncleaver() {
+    noise({ f0: 2600, f1: 420, dur: 0.14, vol: 0.17, q: 1.6 });
+    tone({ f: 860, f2: 170, type: 'sawtooth', dur: 0.13, vol: 0.09 });
+    tone({ f: 2600, f2: 3500, type: 'square', dur: 0.06, vol: 0.045, delay: 0.02 });
+  },
+  /* Folding stool lift — light metal-and-wood raise before the slam. */
+  stoollift() { noise({ f0: 480, f1: 980, dur: 0.12, vol: 0.08, q: 1.2 }); tone({ f: 240, f2: 330, type: 'triangle', dur: 0.1, vol: 0.05 }); },
+  /* Folding stool slam — heavy stall stool hitting tarmac: deep body thud +
+     low dust noise + the folding legs snapping open (metallic tick pair). */
+  stoolslam() {
+    tone({ f: 118, f2: 30, dur: 0.36, vol: 0.32 });
+    noise({ ftype: 'lowpass', f0: 620, f1: 110, dur: 0.32, vol: 0.26 });
+    tone({ f: 1480, f2: 940, type: 'square', dur: 0.07, vol: 0.1, delay: 0.008 });
+    noise({ f0: 3100, f1: 1500, dur: 0.09, vol: 0.08, q: 2.4, delay: 0.004 });
+  },
+  /* Old ox cleaver — heavy butcher chop: wet low thud + dense meat slice +
+     a forged-steel ring off the spine. */
+  oxchop() {
+    tone({ f: 165, f2: 38, dur: 0.24, vol: 0.26 });
+    noise({ f0: 1500, f1: 230, dur: 0.17, vol: 0.2, q: 1.4 });
+    tone({ f: 2350, f2: 1450, type: 'square', dur: 0.08, vol: 0.06, delay: 0.012 });
+  },
+  /* Feather duster — soft whip crack:airy noise snap + a low feather-body
+     push + a high rustle flutter trailing the lash. */
+  feathersnap() {
+    noise({ f0: 850, f1: 2900, dur: 0.12, vol: 0.15, q: 1.3 });
+    tone({ f: 310, f2: 140, type: 'triangle', dur: 0.11, vol: 0.06 });
+    noise({ f0: 3200, f1: 5400, dur: 0.1, vol: 0.06, q: 2, delay: 0.035 });
+  },
 };
 function A_clink() { tone({ f: 1500, f2: 1100, type: 'square', dur: 0.06, vol: 0.09 }); }
 

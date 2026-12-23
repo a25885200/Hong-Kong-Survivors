@@ -37,7 +37,7 @@ export class Pool {
 }
 
 /* ---------------- Input ---------------- */
-const PREVENT = new Set([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'tab']);
+const PREVENT = new Set([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'tab', 'f3']);
 export class Input {
   constructor(cv) {
     this.cv = cv; // game canvas — mouse skills only fire for clicks that land on it

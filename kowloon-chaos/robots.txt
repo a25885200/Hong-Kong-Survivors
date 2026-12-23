@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://kowloon-chaos.uncletims.net/sitemap.xml
