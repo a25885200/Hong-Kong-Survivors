@@ -1,38 +1,42 @@
 # Enemy Catalog
 
-This catalog describes the enemies, elite variants, summon, and boss encounters implemented in `src/enemies.js`.
+This catalog describes the enemies, elite variants, summoned Jiangshi, and milestone bosses implemented in `src/enemies.js`.
 
-## Global Scaling
+## Global Rules
 
 - Live enemies are capped at 800.
 - Enemies spawn around the outside of the visible arena.
 - Normal enemy HP uses: `base HP × 0.65 × (1 + minutes × 0.08)`.
 - Contact damage uses: `base damage × 3 × (1 + minutes × 0.03)`.
-- Enemy movement speed increases from 0 to a 30% maximum as run time reaches 10 minutes.
+- Enemy speed increases gradually to a 30% maximum at 10 minutes.
 - The spawn interval starts at 1 second, shrinks by 0.0016 seconds per survival second, and has a 0.25-second floor.
 - Each spawn tick starts with 1 enemy and gains 1 additional enemy every 95 survival seconds.
 - Elite enemies have a 10% base chance, 1.32× radius, 2× HP, and 6× XP.
-- Elites drop a jade pickup and a health bar is shown while they are damaged.
-- Regular boss appearances begin every 120 seconds; each subsequent boss gains 25% more HP.
+- Elites replace the first coin drop with a jade pickup and display an HP bar while damaged.
+- Milestone bosses appear every 120 seconds.
+- Each boss spawn adds 25% to the boss HP multiplier per completed boss rotation count.
 
-## Enemy Spawn Order
+## Spawn Roster
 
-| Survival time | Eligible enemies |
+| Survival time | Newly eligible enemies |
 | --- | --- |
-| 0:00 onward | Lantern, Cooker |
-| 0:50 onward | Shutter Golem |
-| 2:10 onward | Neon Spirit |
-| 3:30 onward | Bamboo Scaffold |
+| 0:00 | Lantern, Cooker |
+| 0:50 | Shutter Golem |
+| 1:10 | 古惑仔 Gangster |
+| 1:40 | Teslun |
+| 2:10 | Neon Spirit |
+| 2:30 | 白卡佬 Shirt-Swinging Man |
+| 3:10 | 野豬 Boar |
+| 3:30 | Bamboo Scaffold |
 
-The Lantern is weighted 3:1 before 0:50 and 2:1 after it. The Cooker is weighted 1:1 after 0:50. Golems become eligible after 0:50, Spirits after 2:10, and Scaffolds after 3:30.
+Before 0:50, Lantern and Cooker weights are 3:1. From 0:50 onward, Lantern and Cooker weights become 2:1 and 2, respectively. Later entries receive staggered weights that increase as the run continues.
 
 ## Normal Enemies
 
-All HP and damage values below are base definitions before run-wide and elite scaling.
+All HP, damage, and speed values below are base definitions before run-wide scaling and elite multipliers.
 
 ### Lantern
 
-- English name: Lantern
 - Chinese name: 燈籠鬼
 - Role: Fast swarming enemy
 - Radius: 14
@@ -40,27 +44,25 @@ All HP and damage values below are base definitions before run-wide and elite sc
 - Base speed: 116–146
 - Base contact damage: 6
 - XP: 1
-- Knockback resistance: 190
+- Knockback: 190
 
-Lanterns weave while chasing the player. Their red lantern bodies and ghost tails make them easy to distinguish in a swarm.
+Lanterns weave while chasing the player. Their red lantern bodies and ghost tails distinguish them in a swarm.
 
 ### Cooker
 
-- English name: Cooker
 - Chinese name: 煤氣煲
-- Role: Hopping ranged-wave target
+- Role: Hopping enemy
 - Radius: 16
 - Base HP: 34
 - Base speed: 84–104
 - Base contact damage: 8
 - XP: 2
-- Knockback resistance: 170
+- Knockback: 170
 
-Cookers hop toward the player and bounce higher as their hop cycle advances.
+Cookers hop toward the player, changing their movement speed through each hop cycle.
 
 ### Shutter Golem
 
-- English name: Shutter Golem
 - Chinese name: 鐵閘石像
 - Role: Armored frontal bulwark
 - Radius: 30
@@ -68,16 +70,15 @@ Cookers hop toward the player and bounce higher as their hop cycle advances.
 - Base speed: 46–58
 - Base contact damage: 14
 - XP: 5
-- Knockback resistance: 90
+- Knockback: 90
 - Shield: Front-facing
 
-Golems carry a metal shutter shield. While the enemy is healthy and the player is in front of the golem, incoming damage is reduced to 22%.
+Golems carry a metal shutter shield. While healthy, they reduce incoming damage to 22% when attacked from the front.
 
 Vortex pulls can break the armor state, allowing full damage from every direction.
 
 ### Bamboo Scaffold
 
-- English name: Bamboo Scaffold
 - Chinese name: 竹棚工人
 - Role: Slow brute
 - Radius: 44
@@ -85,17 +86,16 @@ Vortex pulls can break the armor state, allowing full damage from every directio
 - Base speed: 38–48
 - Base contact damage: 20
 - XP: 9
-- Knockback resistance: 26
+- Knockback: 26
 - Shield: Front-facing
 - Classification: Brute
 
-Scaffolds are large bamboo-work-site workers wearing hard hats. They advance slowly and have a front-facing shield.
+Scaffolds advance slowly with a bamboo-frame body and hard hat. Their large radius and HP make them best handled with heavy, piercing, or area attacks.
 
-Vortex pulls affect brutes at half pull strength. Their large radius and high HP make them best handled with heavy, piercing, or area attacks.
+Vortex pulls affect brutes at half strength.
 
 ### Neon Spirit
 
-- English name: Neon Spirit
 - Chinese name: 霓虹妖
 - Role: Ranged sniper
 - Radius: 26
@@ -103,28 +103,110 @@ Vortex pulls affect brutes at half pull strength. Their large radius and high HP
 - Base speed: 66–80
 - Base contact damage: 12
 - XP: 6
-- Knockback resistance: 140
+- Knockback: 140
 
-Neon Spirits avoid close or distant positions and circle the player at medium range. Their behavior is:
+Neon Spirits maintain medium range:
 
-1. Approach if farther than 460 units.
-2. Retreat if closer than 320 units.
+1. Approach when farther than 460 units.
+2. Retreat when closer than 320 units.
 3. Strafe in one direction at medium range.
-4. Enter a telegraph phase and track the player for 1.05 seconds.
-5. Fire a neon beam that lasts 0.34 seconds.
-6. Recover briefly, then repeat the cycle.
+4. Telegraph a tracked pink beam for 1.05 seconds.
+5. Fire a beam lasting 0.34 seconds.
+6. Recover briefly, then repeat.
 
-The pink dashed telegraph line indicates the beam aiming direction.
+### 古惑仔 Gangster
+
+- English name: Gangster
+- Chinese name: 古惑仔
+- Role: Close-range blade attacker
+- Radius: 18
+- Base HP: 54
+- Base speed: 108–128
+- Base contact damage: 8
+- XP: 3
+- Knockback: 160
+
+The gangster closes to 96 units, locks its aim, and swings a butterfly knife through a 1.7-radian arc at close range.
+
+- Telegraph: 0.5 seconds
+- Active slash: 0.24 seconds
+- Recovery: 0.5 seconds
+- Repeat cooldown: 1.3–2.1 seconds
+
+### Teslun
+
+- English name: Teslun
+- Chinese name: 特斯倫
+- Role: Electric sedan charger
+- Radius: 34
+- Base HP: 96
+- Base speed: 92–104
+- Base contact damage: 16
+- XP: 5
+- Knockback: 120
+
+Teslun performs a lane-telegraphed ram at 740 units per second.
+
+- Starts charging within 720 units.
+- Telegraph: 0.85 seconds
+- Ram: up to 1.5 seconds
+- Recovery: 0.7 seconds
+- Contact applies a 520-unit knockback impulse.
+- Repeated charge cycles shorten below 50% HP.
+
+### 白卡佬 Shirt-Swinging Man
+
+- English name: Shirt-Swinging Man
+- Chinese name: 白卡佬
+- Role: Erratic close and ranged attacker
+- Radius: 17
+- Base HP: 62
+- Base speed: 96–118
+- Base contact damage: 9
+- XP: 4
+- Knockback: 150
+
+This enemy uses a layered sine-wobble movement pattern.
+
+At close range, it raises a shirt and performs a wide whip sweep with an inner radius of 22 and outer radius of 108:
+
+- Telegraph: 0.5 seconds
+- Sweep: 0.3 seconds
+- Recovery: 0.5 seconds
+
+At medium range, it fires three saliva droplets in a fan:
+
+- Telegraph: 0.55 seconds
+- Projectile speed: 440 units per second
+- Droplet damage: 6
+- Droplet lifetime: 0.8 seconds
+
+### 野豬 Boar
+
+- English name: Wild Boar
+- Chinese name: 野豬
+- Role: Heavy charge attacker
+- Radius: 24
+- Base HP: 135
+- Base speed: 72–90
+- Base contact damage: 14
+- XP: 7
+- Knockback: 110
+- Classification: Brute
+
+The boar paws the ground beneath a 680-unit charge lane, telegraphs for 0.8 seconds, then charges for up to 1.3 seconds at 640 units per second.
+
+Wall impacts create dust and a shock ring. Player contact applies a 680-unit knockback impulse.
 
 ## Elite Enemies
 
-Any non-boss enemy may roll elite with the 10% base chance. Elite Lanterns, Cookers, Golems, Scaffolds, and Spirits receive:
+Any non-boss enemy may roll elite with the 10% base chance. Elite enemies receive:
 
 - 1.32× radius
 - 2× HP
 - 6× XP
-- The first coin drop is replaced by a jade pickup
-- A damaged-HP bar
+- The first coin drop replaced by a jade pickup
+- A pink HP bar while damaged
 
 Elite enemies use the same AI and attacks as their normal versions.
 
@@ -132,7 +214,6 @@ Elite enemies use the same AI and attacks as their normal versions.
 
 Jiangshi are friendly hopping minions created by the Charm Fan's Ghost-Money Vortex when a fallen enemy dies inside the vortex.
 
-- English name: Jiangshi
 - Chinese name: 殤屍
 - Radius: 15
 - HP: 70
@@ -140,66 +221,124 @@ Jiangshi are friendly hopping minions created by the Charm Fan's Ghost-Money Vor
 - Contact damage: 14
 - Lifetime: 18 seconds
 - XP on death: 0
-- Knockback resistance: 150
+- Knockback: 150
 
-Base conversion chance is 50%, with one conversion roll per fallen foe. More Spirits summon stacks add conversion rolls and increase the Jiangshi cap. The base cap is 8, with 2 additional slots per summon stack.
+Base conversion chance is 50%, with one conversion roll per fallen foe. More Spirits summon stacks add conversion rolls and increase the cap. The base cap is 8, with 2 additional slots per summon stack.
 
-Jiangshi search for nearby enemies, hop toward targets, and strike when in range.
+Jiangshi search for nearby enemies, hop toward targets, and attack in range.
 
-## Bosses
+## Milestone Bosses
 
-Bosses appear every 120 seconds and only one boss can be active at a time. Defeating a boss grants a large XP drop and a red treasure chest. The boss-defeat reward is also accompanied by a screen flash and victory fanfare.
+Bosses appear every 120 seconds in this repeating order:
 
-### Turbo Red Minibus
+1. 紅VAN霸王 — Turbo Red Minibus
+2. 點心皇 — King of Dim Sum
+3. Happy伯 & 屯門娜娜 — Plaza Dance Duo
+4. Jackie Chan — Master of Kung Fu
 
-- English name: Turbo Red Minibus
-- Chinese name: 紅VAN霸王
+Only one boss encounter is considered active at a time. Each completed boss cycle adds 25% to the encounter HP multiplier.
+
+### 紅VAN霸王 — Turbo Red Minibus
+
 - Boss key: `bossvan`
-- Arrival: First 2-minute boss, then every alternating 120-second boss spawn
 - Radius: 64
 - Base HP: 2400
 - Base speed: 170
 - Base contact damage: 26
 - XP: 80
-- Knockback resistance: 10
+- Knockback: 10
+- Classification: Brute
 
-The Turbo Red Minibus alternates through these phases:
+The van uses four phases:
 
-- **Drive:** Rushes the player while emitting smoke.
-- **Charge telegraph:** Stops and rotates toward the player for 0.75 seconds.
-- **Run:** Accelerates in a fixed direction at 640 units per second.
-- **Recovery:** Slows down after hitting a wall or arena boundary.
+- **Drive:** Rushes the player at normal speed and emits smoke.
+- **Charge telegraph:** Stops for 0.75 seconds and tracks the player's direction.
+- **Run:** Moves in a fixed direction at 640 units per second.
+- **Recovery:** Slows after hitting a wall or arena boundary.
 
-In the recovery collision, it creates a shock ring and, below 50% HP, releases four Lanterns around the map.
+Below 50% HP, charge timing shortens and wall recovery releases four Lanterns.
 
-At below 50% HP, charge timing shortens and the wall collision adds four Lantern minions.
+### 點心皇 — King of Dim Sum
 
-### King of Dim Sum
-
-- English name: King of Dim Sum
-- Chinese name: 點心皇
 - Boss key: `bossdimsum`
-- Arrival: Second 2-minute boss, then every alternating 120-second boss spawn
 - Radius: 76
 - Base HP: 2900
 - Base speed: 55
 - Base contact damage: 18
 - XP: 95
-- Knockback resistance: 10
+- Knockback: 10
+- Classification: Brute
 
-The King of Dim Sum hops continuously toward the player and launches siu-mai projectiles.
+The King of Dim Sum hops toward the player and launches siu-mai projectiles.
 
-- Normal phase: launches 6 projectiles every 2.5 seconds.
-- Below 50% HP: launches 10 projectiles every 1.9 seconds.
-- Below 50% HP: may spawn a Cooker as a support unit if the minion count is below 6 and a chance roll succeeds.
+- Normal phase: 6 projectiles every 2.5 seconds
+- Below 50% HP: 10 projectiles every 1.9 seconds
+- Below 50% HP: may spawn a Cooker near the player if the current minion count is below 6
 
-Siu-mai projectiles target random offsets around the player rather than a perfectly accurate single impact point.
+Projectiles target random offsets around the player.
+
+### Happy伯 & 屯門娜娜 — Plaza Dance Duo
+
+- Boss key: `duo`
+- Spawn: Two linked bosses positioned about 80 units apart
+- Encounter base HP: 2300 for Happy伯 + 2100 for Tuen Mun Nana
+- Encounter XP: 120 for Happy伯 + 110 for Tuen Mun Nana
+- Knockback: 10 each
+- Classification: Brute
+
+The HUD aggregates both boss HP bars. When one member dies, the remaining boss becomes the **FINAL ACT** and the HUD flips to that survivor.
+
+#### Happy伯
+
+- Radius: 34
+- Base speed: 92
+- Base contact damage: 20
+- Role: Breakdance melee boss
+
+Happy伯 chooses among three move patterns:
+
+- **Flare:** Telegraphs an 88-unit ring, spins for 1.7 seconds, and deals contact ticks at 0.46-second intervals. Below 50% HP, it spins for 2.2 seconds and ticks every 0.38 seconds.
+- **Sweep:** Telegraphs a 122-unit ring, then rotates a leg-shaped hit line for 0.62 seconds. One hit is allowed per sweep crossing.
+- **Pose Dash:** Telegraphs a 420-unit lane for 0.52 seconds and lunges at 470 units per second. Below 50% HP, it has a 45% chance to chain a second shorter dash.
+
+#### 屯門娜娜
+
+- Chinese name: 屯門娜娜
+- Radius: 30
+- Base speed: 96
+- Base contact damage: 16
+- Role: Mid-range singer boss
+
+Nana keeps about 300 units from the player and alternates between:
+
+- **Wave:** Expanding heart/sonic rings that strike once when the wavefront crosses the player. Normal mode uses one ring; below 50% HP, it uses three staggered rings.
+- **Spotlight Beam:** Tracks for 0.8 seconds, then fires a 560-unit neon beam lasting 0.34 seconds. Below 50% HP, a second reversed beam is added.
+
+On its first phase transition, Nana bursts a heart ring and summons four Lanterns.
+
+### Jackie Chan — Master of Kung Fu
+
+- Boss key: `bossjacky`
+- Radius: 30
+- Base HP: 3400
+- Base speed: 128
+- Base contact damage: 20
+- XP: 160
+- Knockback: 10
+- Classification: Brute
+
+Jackie stalks and strafes, then chooses attacks based on range and HP:
+
+- **Flurry:** 5 punches at 122-unit cone range, with 0.16-second spacing. Below 50% HP, uses 8 punches.
+- **Flying Kick:** Locks a 112-unit target ring, leaps along a parabolic arc, and resolves a landing burst at the touchdown point. Below 50% HP, it targets and launches twice.
+- **Prop Toss:** Throws three stool projectiles in a fan at 430 units per second. Each projectile has 0.62 seconds of life and has hostile landing behavior.
+- **Backflip:** Retreats at 330 units per second for 0.55 seconds. It can chain into a flurry with 40% probability when close.
+
+Below 50% HP, Jackie uses faster recovery and many of the moves have phase-two variants.
 
 ## Loot and Drops
 
-Defeated regular enemies drop coins. Elite enemies replace the first coin with a jade pickup.
-
-The normal coin drop count is clamped to 3–6 based on XP. Pickup chances are:
+Regular enemies drop coins. Coin count is clamped to 3–6 based on XP. Elite enemies replace their first coin with a jade pickup.
 
 | Pickup | Base chance per regular kill |
 | --- | --- |
@@ -208,4 +347,4 @@ The normal coin drop count is clamped to 3–6 based on XP. Pickup chances are:
 | Magnet | 1.6% × drop-rate multiplier |
 | Bonus jade | 5% × drop-rate multiplier |
 
-Elites do not receive the normal Pineapple Bun or Xiao Long Bao drop rolls.
+Regular Pineapple Bun and Xiao Long Bao rolls do not apply to elite enemies.

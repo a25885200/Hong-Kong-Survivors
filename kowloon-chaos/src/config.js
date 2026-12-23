@@ -103,8 +103,8 @@ export const CFG = {
     cap: 800,               // live enemy count cap (not an HP cap)
     eliteChance: 0.1,      // base elite roll
     eliteHp: 2,           // elite HP multiplier
-    eliteXp: 6,             // elite XP multiplier
-    hpBase: 0.65,           // ★ global HP scale — keeps late game fast, not spongy
+    eliteXp: 4,             // elite XP multiplier
+    hpBase: 0.69,           // ★ global HP scale — keeps late game fast, not spongy
     hpRampPerMin: 0.08,     // uncapped HP growth per minute survived (was 0.22)
     dmgBaseMult: 3,       // 2.5× enemy damage from the start
     dmgRampPerMin: 0.03,     // uncapped +10% damage multiplier per minute
@@ -115,6 +115,7 @@ export const CFG = {
     spawnPer: 95,           // seconds per extra enemy per tick
     bossEvery: 120,         // boss cadence (s)
     bossHpStep: 0.25,       // HP step per boss killed
+    bossHpMult: 3,          // all boss HP multiplier
   },
 };
 

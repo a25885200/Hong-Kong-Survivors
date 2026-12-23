@@ -3,7 +3,7 @@
    lantern / cooker swarmers · shutter-golem & scaffold bulwarks ·
    neon-sign snipers · 古惑仔 knife gangster · Teslun EV rammer ·
    白卡佬 shirt-swinging man · 野豬 boar charger
-   Bosses: 紅VAN霸王 · 点心皇 · 何伯&屯門娜娜 dance duo · 成龍-style
+   Bosses: 紅VAN霸王 · 点心皇 · Happy伯&屯門娜娜 dance duo · 成龍-style
    太極拳 action master. Every telegraphed attack resolves damage from
    the SAME phase/angle transform its renderer draws from (see the
    per-type updateX functions), and publishes `e.atkDbg` descriptors
@@ -35,11 +35,11 @@ const DEFS = {
   teslun:   { r: 34, hp: 96,  spd: [92, 104],  dmg: 16, xp: 5, kb: 120 },
   shirtman: { r: 17, hp: 62,  spd: [96, 118],  dmg: 9,  xp: 4, kb: 150 },
   boar:     { r: 24, hp: 135, spd: [72, 90],   dmg: 14, xp: 7, kb: 110, brute: true },
-  bossvan:  { r: 64, hp: 2400, spd: 170, dmg: 26, xp: 80, kb: 10, brute: true, boss: true },
-  bossdimsum: { r: 76, hp: 2900, spd: 55, dmg: 18, xp: 95, kb: 10, brute: true, boss: true },
-  bossho:   { r: 34, hp: 2300, spd: 92, dmg: 20, xp: 120, kb: 10, brute: true, boss: true },
-  bossnana: { r: 30, hp: 2100, spd: 96, dmg: 16, xp: 110, kb: 10, brute: true, boss: true },
-  bossjacky:{ r: 30, hp: 3400, spd: 128, dmg: 20, xp: 160, kb: 10, brute: true, boss: true },
+  bossvan:  { r: 64, hp: 3400, spd: 170, dmg: 26, xp: 80, kb: 10, brute: true, boss: true },
+  bossdimsum: { r: 76, hp: 5900, spd: 55, dmg: 18, xp: 95, kb: 10, brute: true, boss: true },
+  bossho:   { r: 34, hp: 3300, spd: 92, dmg: 20, xp: 120, kb: 10, brute: true, boss: true },
+  bossnana: { r: 30, hp: 3100, spd: 96, dmg: 16, xp: 110, kb: 10, brute: true, boss: true },
+  bossjacky:{ r: 30, hp: 8400, spd: 128, dmg: 20, xp: 160, kb: 10, brute: true, boss: true },
   jiangshi: { r: 15, hp: 70, spd: 150, dmg: 14, xp: 0, kb: 150 },
 };
 
@@ -53,7 +53,7 @@ export function spawnEnemy(G, type, x, y, opts = {}) {
   const e = {
     type, x, y, vx: 0, vy: 0, kx: 0, ky: 0,
     r: d.r * (elite ? 1.32 : 1),
-    hp: d.hp * (EN.hpBase || 1) * m * (elite ? EN.eliteHp : 1) * (opts.hpMul || 1),
+    hp: d.hp * (EN.hpBase || 1) * m * (elite ? EN.eliteHp : 1) * (d.boss ? (EN.bossHpMult || 1) : 1) * (opts.hpMul || 1),
     maxHp: 0, spd: rand(d.spd[0] || d.spd, d.spd[1] || d.spd) * (1 + Math.min(EN.spdRampCap, G.time / 600 * 0.3)),
     dmg: d.dmg, xp: d.xp * (elite ? EN.eliteXp : 1),
     kb: d.kb, shield: !!d.shield, brute: !!d.brute, boss: !!d.boss,
@@ -111,7 +111,7 @@ export function updateDirector(G, dt) {
     }
   }
   /* Milestone boss rotation — every bossEvery seconds, cycling the boss
-     table: 紅VAN霸王 → 点心皇 → 何伯&屯門娜娜 (duo) → 太極拳 action master. */
+     table: 紅VAN霸王 → 点心皇 → Happy伯&屯門娜娜 (duo) → 太極拳 action master. */
   if (G.time >= dir.nextBoss && !G.boss) {
     const seq = ['bossvan', 'bossdimsum', 'duo', 'bossjacky'];
     const kind = seq[dir.bossCount % seq.length];
@@ -121,7 +121,7 @@ export function updateDirector(G, dt) {
     const META = {
       bossvan: ['紅VAN霸王', 'TURBO RED MINIBUS', '#ff1744'],
       bossdimsum: ['點心皇', 'KING OF DIM SUM', '#ffc400'],
-      duo: ['何伯 & 屯門娜娜', 'PLAZA DANCE DUO', '#ff2a85'],
+      duo: ['Happy伯 & 屯門娜娜', 'PLAZA DANCE DUO', '#ff2a85'],
       bossjacky: ['Jackie Chan', 'MASTER OF KUNG FU', '#00e5ff'],
     };
     if (kind === 'duo') {
@@ -170,8 +170,8 @@ export function bossBarInfo(G) {
     const m = G.bossDuo;
     const both = m.a.hp > 0 && m.b.hp > 0;
     const hp = Math.max(0, m.a.hp) + Math.max(0, m.b.hp);
-    const name = both ? '何伯 & 屯門娜娜 · PLAZA DANCE DUO'
-      : m.a.hp > 0 ? '何伯 · FINAL ACT' : '屯門娜娜 · FINAL ACT';
+    const name = both ? 'Happy伯 & 屯門娜娜 · PLAZA DANCE DUO'
+      : m.a.hp > 0 ? 'Happy伯 · FINAL ACT' : '屯門娜娜 · FINAL ACT';
     return { key: 'duo', name, frac: hp / (m.a.maxHp + m.b.maxHp) };
   }
   const meta = {
@@ -883,10 +883,10 @@ function updateBoar(G, e, dt, d) {
 }
 
 /* ============================================================
-   BOSS AI — 何伯 & 屯門娜娜 (dance duo) + Jackie Chan (kung fu)
+   BOSS AI — Happy伯 & 屯門娜娜 (dance duo) + Jackie Chan (kung fu)
    ============================================================ */
 
-/* 何伯 Uncle Ho — breakdance street performer. Grooves toward the
+/* Happy伯 Uncle Ho — breakdance street performer. Grooves toward the
    player, then chains three dance moves, each with its own telegraph:
      flare     one-handed floor flare — spinning contact AoE ticks
      sweep     low leg-sweep circle — the ROTATING LEG ITSELF is the
@@ -1747,6 +1747,12 @@ function drawTeslun(ctx, e, t, flash) {
   ctx.beginPath(); ctx.roundRect(-R * 0.55, -R * 0.6, R * 1.1, R * 1.25, 9); ctx.fill(); inkStroke(ctx, 2.4);
   ctx.fillStyle = 'rgba(159,244,255,0.22)';
   ctx.beginPath(); ctx.roundRect(-R * 0.42, -R * 0.48, R * 0.84, R * 0.4, 5); ctx.fill();
+  // T emblem on the hood
+  ctx.fillStyle = flash ? '#fff' : '#8f9aaa';
+  ctx.beginPath();
+  ctx.roundRect(R * 0.48, -R * 0.48, R * 0.22, R * 0.12, 2);
+  ctx.roundRect(R * 0.55, -R * 0.38, R * 0.08, R * 0.24, 2);
+  ctx.fill();
   // headlights — strobe during rev-up, solid while running
   const lit = tele ? 0.55 + 0.45 * Math.sin(t * 22) : run ? 1 : 0.35;
   ctx.fillStyle = `rgba(255,244,180,${lit})`;
