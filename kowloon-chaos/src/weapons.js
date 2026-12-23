@@ -521,7 +521,7 @@ export const W = {
     const lift = 0.21, slam = 0.14;
     const f = {
       kind: 'stool', mode: 'impact', t: 0, life: 0.46, lift, slam, impact: lift + slam,
-      dir, aim: p.aim, r: 142 * ao, seed: rand(10), done: false,
+      dir, aim: p.aim, r: 142 * ao, base, seed: rand(10), done: false,
       impactFn(gg, ff) {
         // landing pose from the SAME transform the renderer draws from
         const pose = W._stoolPose(ff, ff.impact);

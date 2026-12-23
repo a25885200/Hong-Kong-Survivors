@@ -44,8 +44,8 @@ export function spawnEnemy(G, type, x, y, opts = {}) {
     dmg: d.dmg, xp: d.xp * (elite ? EN.eliteXp : 1),
     kb: d.kb, shield: !!d.shield, brute: !!d.brute, boss: !!d.boss,
     facing: 0, flash: 0, stunT: 0, hitCd: 0, orbCd: 0, dashCd: 0, burnT: 0, cagedT: 0,
-    dazeT: 0, slowT: 0, bleedT: 0, bleedDps: 0, bleedAcc: 0, calAcc: 0,
-    poisonT: 0, poisonDps: 0, poisonAcc: 0, fearT: 0, curseT: 0, curseMul: 1,
+    dazeT: 0, slowT: 0, bleedT: 0, bleedDps: 0, bleedAcc: 0, bleedLabelT: 0, calAcc: 0,
+    poisonT: 0, poisonDps: 0, poisonAcc: 0, poisonLabelT: 0, fearT: 0, curseT: 0, curseMul: 1,
     armorBreak: false, elite: !!elite, seed: rand(100),
     phase: 'move', phT: 0, aim: 0, charge: null, hopT: rand(TAU),
   };
@@ -188,7 +188,8 @@ export function damageEnemy(G, e, dmg, opt = {}) {
   let d = dmg;
   if (e.cagedT > 0 && opt.src === 'tal') d *= 2;
   if (e.burnT > 0) d *= 1.25;
-  const angToAtt = opt.ang !== undefined ? opt.ang : Math.atan2(e.y - (opt.sy ?? e.y + 1), e.x - (opt.sx ?? e.x + 1));
+  // fallback (no explicit ang): direction from the enemy toward the source point
+  const angToAtt = opt.ang !== undefined ? opt.ang : Math.atan2((opt.sy ?? e.y + 1) - e.y, (opt.sx ?? e.x + 1) - e.x);
   if (e.shield && !e.armorBreak && angDiff(e.facing, angToAtt) < 1.05) {
     d *= 0.22;
     Particles.sparks(e.x + Math.cos(angToAtt) * e.r, e.y + Math.sin(angToAtt) * e.r - 8, '#cfd8dc', 5, 200);
@@ -223,22 +224,6 @@ export function damageEnemy(G, e, dmg, opt = {}) {
 function killEnemy(G, e, opt) {
   e.hp = 0; e.alive = false;
   G.kills++;
-  if (e.poisonT > 0) {
-    let closest = null, closestD = Infinity;
-    for (const other of G.enemies) {
-      if (other === e || other.hp <= 0) continue;
-      const d = dist2(other.x, other.y, e.x, e.y);
-      if (d < closestD) { closestD = d; closest = other; }
-    }
-    if (closest) {
-      closest.poisonT = e.poisonT;
-      closest.poisonDps = Math.max(closest.poisonDps || 0, e.poisonDps || 0);
-      closest.poisonAcc = 0;
-      G.zaps = G.zaps || [];
-      G.zaps.push({ x1: e.x, y1: e.y - 8, x2: closest.x, y2: closest.y - 8, t: 0.28, seed: rand(10), poison: true });
-      Particles.callout(closest.x, closest.y - closest.r - 14, 'POISON SPREAD', '#78ff55');
-    }
-  }
   Particles.confetti(e.x, e.y - 6, e.boss ? 26 : (e.elite ? 14 : 7));
   Particles.smoke(e.x, e.y, e.boss ? 8 : 3);
   if (e.boss) {
@@ -324,20 +309,37 @@ export function update(G, dt) {
       if (e.bleedAcc >= 1) {
         const bd = Math.floor(e.bleedAcc); e.bleedAcc -= bd;
         e.hp -= bd; e.flash = Math.max(e.flash, 0.05);
-        if (e.boss && Math.random() < 0.3) Particles.dnum(e.x + rand(-6, 6), e.y - e.r, bd, '#ff5c7a');
         if (e.hp <= 0) { killEnemy(G, e, { src: 'bleed' }); continue; }
       }
     }
-    // Poison DoT. It ticks independently and transfers on death in killEnemy.
+    if (e.boss && e.bleedT > 0) {
+      e.bleedLabelT -= dt;
+      if (e.bleedLabelT <= 0) {
+        const bleedDps = e.bleedDps * (e.burnT > 0 ? 1.25 : 1);
+        Particles.dnum(e.x + rand(-6, 6), e.y - e.r, `${bleedDps.toFixed(1)}/s`, '#ff5c7a');
+        e.bleedLabelT = 1;
+      }
+    } else {
+      e.bleedLabelT = 0;
+    }
+    // Poison DoT ticks independently.
     if (e.poisonT > 0) {
       e.poisonT -= dt;
       e.poisonAcc = (e.poisonAcc || 0) + (e.poisonDps || 0) * dt;
       if (e.poisonAcc >= 1) {
         const pd = Math.floor(e.poisonAcc); e.poisonAcc -= pd;
         e.hp -= pd; e.flash = Math.max(e.flash, 0.05);
-        if (e.boss && Math.random() < 0.25) Particles.dnum(e.x + rand(-6, 6), e.y - e.r, pd, '#78ff55');
         if (e.hp <= 0) { killEnemy(G, e, { src: 'poison' }); continue; }
       }
+    }
+    if (e.boss && e.poisonT > 0) {
+      e.poisonLabelT -= dt;
+      if (e.poisonLabelT <= 0) {
+        Particles.dnum(e.x + rand(-6, 6), e.y - e.r, `${e.poisonDps.toFixed(1)}/s`, '#78ff55');
+        e.poisonLabelT = 1;
+      }
+    } else {
+      e.poisonLabelT = 0;
     }
     // syrup puddles & caltrop glass slow
     if (G.puddles.length) {
