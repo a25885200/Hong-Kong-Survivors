@@ -87,15 +87,15 @@ export const CFG = {
      diving into the crowd pays for itself. `shield` grants +N max
      milk-tea shields and refills them on acquisition. */
   syn: [
-    { spd: 0.04, shield: 1, txt: '+6% ATK SPD · +4% MOV SPD · +1 SHIELD' },   // 0 neon cleaver — brawler's guard
-    { crit: 0.1, txt: '+10% CRIT' },                                // 1 waffle gatling — rapid-fire precision
-    { cdr: 0.1, regen: 5, txt: '−10% SKILL CDR · +5 HP/s' },        // 2 charm fan — spirit upkeep
-    { critd: 0.25, txt: '+25% CRIT DMG' },                          // 3 mahjong cannon — dealer's finishing blow
-    { spd: 0.08, hp: 10, txt: '+8% MOV SPD · +10 MAX HP' },         // 4 slipper — flying footwear, thick soles
-    { hp: 40, armor: 0.06, regen: 5, txt: '+40 MAX HP · +6% ARMOR · +1 HP/s' }, // 5 folding stool — sit-down fortress
-    { hp: 30, rate: 0.15, regen: 5, txt: '+30 MAX HP · +15% ATTACK SPEED · +1 HP/s' }, // 6 old ox cleaver — butcher's stamina
-    { rate: 0.07, shield: 1, spd: 0.03, txt: '+7% ATK SPD · +1 SHIELD · +3% MOV SPD' }, // 7 shattered bottle — fizzy guard
-    { magnet: 0.25, spd: 0.04, regen: 1, txt: '+25% MAGNET · +4% MOV SPD · +1 HP/s' }, // 8 feather duster — sweeps everything in
+    { rate: 0.075, spd: 0.05, shield: 1, txt: '+7.5% ATK SPD · +5% MOV SPD · +1 SHIELD' }, // 0 neon cleaver — brawler's guard
+    { crit: 0.125, txt: '+12.5% CRIT' },                                // 1 waffle gatling — rapid-fire precision
+    { cdr: 0.125, regen: 6, txt: '−12.5% SKILL CDR · +6 HP/s' },        // 2 charm fan — spirit upkeep
+    { critd: 0.3125, txt: '+31.25% CRIT DMG' },                          // 3 mahjong cannon — dealer's finishing blow
+    { spd: 0.10, hp: 13, txt: '+10% MOV SPD · +13 MAX HP' },             // 4 slipper — flying footwear, thick soles
+    { hp: 50, armor: 0.075, regen: 6, txt: '+50 MAX HP · +7.5% ARMOR · +6 HP/s' }, // 5 folding stool — sit-down fortress
+    { hp: 38, rate: 0.1875, regen: 6, txt: '+38 MAX HP · +18.75% ATTACK SPEED · +6 HP/s' }, // 6 old ox cleaver — butcher's stamina
+    { rate: 0.0875, shield: 1, spd: 0.0375, txt: '+8.75% ATK SPD · +1 SHIELD · +3.75% MOV SPD' }, // 7 shattered bottle — fizzy guard
+    { magnet: 0.3125, spd: 0.05, regen: 1, txt: '+31.25% MAGNET · +5% MOV SPD · +1 HP/s' }, // 8 feather duster — sweeps everything in
   ],
 
   /* ---------------- enemy pacing ---------------- */
@@ -103,10 +103,10 @@ export const CFG = {
     cap: 800,               // live enemy count cap (not an HP cap)
     eliteChance: 0.1,      // base elite roll
     eliteHp: 2,           // elite HP multiplier
-    eliteXp: 4,             // elite XP multiplier
-    hpBase: 0.69,           // ★ global HP scale — keeps late game fast, not spongy
+    eliteXp: 6,             // elite XP multiplier
+    hpBase: 0.60,           // ★ global HP scale — keeps late game fast, not spongy
     hpRampPerMin: 0.08,     // uncapped HP growth per minute survived (was 0.22)
-    dmgBaseMult: 3,       // 2.5× enemy damage from the start
+    dmgBaseMult: 1.5,       // 2.5× enemy damage from the start
     dmgRampPerMin: 0.03,     // uncapped +10% damage multiplier per minute
     spdRampCap: 0.3,        // speed-ramp ceiling
     spawnBase: 1,        // first spawn tick interval (s)
@@ -115,7 +115,7 @@ export const CFG = {
     spawnPer: 95,           // seconds per extra enemy per tick
     bossEvery: 120,         // boss cadence (s)
     bossHpStep: 0.25,       // HP step per boss killed
-    bossHpMult: 3,          // all boss HP multiplier
+    bossHpMult: 2.3,          // all boss HP multiplier
   },
 };
 
