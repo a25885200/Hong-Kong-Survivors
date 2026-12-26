@@ -82,6 +82,31 @@ const SFX = {
   jiangshi() { tone({ f: 330, f2: 262, type: 'square', dur: 0.22, vol: 0.1 }); },
   wall()     { tone({ f: 880, f2: 440, type: 'triangle', dur: 0.25, vol: 0.13 }); noise({ f0: 3000, dur: 0.12, vol: 0.07 }); },
   chest()    { tone({ f: 392, dur: 0.1, vol: 0.15 }); tone({ f: 523, dur: 0.1, vol: 0.15, delay: 0.09 }); tone({ f: 659, dur: 0.1, vol: 0.15, delay: 0.18 }); tone({ f: 784, f2: 1568, dur: 0.4, vol: 0.17, delay: 0.27 }); },
+  /* ★ Red-pocket New Weapon Acquired — gong thump into a rising gold
+     fanfare with a shimmer tail. The market announces its new champion. */
+  weaponget() {
+    tone({ f: 92, f2: 40, dur: 0.32, vol: 0.24 });                       // temple-gong thump
+    tone({ f: 392, dur: 0.12, vol: 0.15 });                              // fanfare rise
+    tone({ f: 523, dur: 0.12, vol: 0.15, delay: 0.1 });
+    tone({ f: 659, dur: 0.12, vol: 0.15, delay: 0.2 });
+    tone({ f: 784, dur: 0.16, vol: 0.17, delay: 0.3 });
+    tone({ f: 1047, f2: 1568, dur: 0.55, vol: 0.18, delay: 0.42 });     // peak + lift
+    noise({ f0: 4200, f1: 8600, dur: 0.55, vol: 0.05, q: 2.2, delay: 0.42 }); // gold shimmer
+    tone({ f: 2093, dur: 0.4, vol: 0.06, delay: 0.55 });
+  },
+  /* ★ Prismatic +1 Refresh pickup — crisp crystal chime triad. */
+  refresh() {
+    tone({ f: 880, f2: 1760, type: 'triangle', dur: 0.12, vol: 0.14 });
+    tone({ f: 1318, dur: 0.1, vol: 0.1, delay: 0.07 });
+    tone({ f: 1760, dur: 0.18, vol: 0.12, delay: 0.14 });
+    noise({ f0: 5200, f1: 7600, dur: 0.16, vol: 0.04, q: 2.6, delay: 0.1 });
+  },
+  /* ★ Draft "Refresh All" — card-shuffle swoosh into a confirm ping. */
+  reroll() {
+    noise({ f0: 1100, f1: 3400, dur: 0.16, vol: 0.15, q: 1.3 });
+    tone({ f: 520, f2: 1040, type: 'triangle', dur: 0.14, vol: 0.12 });
+    tone({ f: 1560, dur: 0.09, vol: 0.09, delay: 0.11 });
+  },
   parryup()  { tone({ f: 440, f2: 880, type: 'triangle', dur: 0.14, vol: 0.12 }); },
   victory()  { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone({ f, type: 'triangle', dur: 0.35, vol: 0.16, delay: i * 0.12 })); },
   /* --- new-weapon bank: rubber / metal / steel / glass / feather --- */

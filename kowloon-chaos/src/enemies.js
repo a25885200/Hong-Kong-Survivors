@@ -41,7 +41,7 @@ const DEFS = {
   shirtman: { r: 17, hp: 62,  spd: [96, 118],  dmg: 9,  xp: 4, kb: 150 },
   boar:     { r: 24, hp: 145, spd: [76, 92],   dmg: 15, xp: 7, kb: 110, brute: true },
   bossvan:  { r: 64, hp: 2000, spd: 170, dmg: 26, xp: 180, kb: 10, brute: true, boss: true },
-  bossdimsum: { r: 76, hp: 2000, spd: 55, dmg: 18, xp: 295, kb: 10, brute: true, boss: true },
+  bossdimsum: { r: 76, hp: 2000, spd: 55, dmg: 9, xp: 295, kb: 10, brute: true, boss: true },
   bossho:   { r: 56, hp: 1000, spd: 92, dmg: 43, xp: 320, kb: 10, brute: true, boss: true },
   bossnana: { r: 52, hp: 1000, spd: 96, dmg: 32, xp: 310, kb: 10, brute: true, boss: true },
   bossjacky:{ r: 54, hp: 2000, spd: 220, dmg: 78, xp: 760, kb: 10, brute: true, boss: true },
@@ -397,6 +397,9 @@ function dropPickups(G, e, xp) {
   if (!e.elite && Math.random() < ec.xiaolongbaoRate * dr) G.pickups.push({ kind: 'xiaolongbao', x: e.x + rand(-14, 14), y: e.y + rand(-14, 14), vx: 0, vy: 0, seed: rand(10), t: 0, magnet: false });
   if (!e.elite && Math.random() < ec.magnetRate * dr) G.pickups.push({ kind: 'magnet', x: e.x, y: e.y, vx: 0, vy: 0, seed: rand(10), t: 0, magnet: false });
   if (!e.elite && Math.random() < ec.jadeRate * dr) G.pickups.push({ kind: 'jade', x: e.x + rand(-10, 10), y: e.y + rand(-10, 10), vx: rand(-80, 80), vy: rand(-100, 20), seed: rand(10), t: 0, magnet: false, val: CFG.xp.jadeVal });
+  /* ★ Extremely rare world drop — the prismatic +1 Card Refresh badge.
+     Scales with Lucky Sweep (dropRate) like every other loot roll. */
+  if (Math.random() < ec.refreshRate * dr) G.pickups.push({ kind: 'refresh', x: e.x + rand(-12, 12), y: e.y + rand(-12, 12), vx: rand(-60, 60), vy: rand(-90, 10), seed: rand(10), t: 0, magnet: false });
 }
 
 /* ---------------- AI update ---------------- */

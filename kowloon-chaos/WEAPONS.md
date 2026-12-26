@@ -4,7 +4,7 @@ This catalog describes the nine weapons of the arsenal implemented in `src/weapo
 
 ## Global Rules
 
-- The belt holds up to **4 equipped weapons**: one starting kit picked on the title screen plus unlock cards (Legendary, level-gated). Wheel scroll or hotkeys 1-4 swap slots; the slot in hand becomes the **Active in Hand** weapon whose LMB / RMB skills fire at the mouse cursor.
+- The belt holds up to **4 equipped weapons**: one starting kit picked on the title screen, plus a **forced random grant from every boss Red Pocket (利是)** — weapon unlock cards no longer exist in the level-up draft. When the belt is full (or the roster is exhausted), the pocket pays out heal + XP + coins instead. Wheel scroll or hotkeys 1-4 swap slots; the slot in hand becomes the **Active in Hand** weapon whose LMB / RMB skills fire at the mouse cursor.
 - **Every equipped weapon auto-fires its primary** on its own cooldown, regardless of which slot is active.
 - Shared damage pool: `pool = (base damage + flat Base Damage) × weapon damage multiplier × global damage`. Primary hits deal `pool`; skill hits deal `pool × skill ratio (r1 / r2) × Active Skill Damage Multiplier`.
 - Fire interval is `base fire ÷ rate multiplier`, where the multiplier stacks global attack speed, per-weapon rate cards, the Stove Turret buff (×1.25), Fizz Overdrive (×1.5, bottle only) and the Old Ox bleed proximity bonus (+5% per nearby bleeding foe, capped at +50% within 320 px).
@@ -13,6 +13,7 @@ This catalog describes the nine weapons of the arsenal implemented in `src/weapo
 - **Negative stats are legal** (debuff / debt cards may push the pool below zero) and every consumer has defined semantics: weapon damage and dash sweeps floor global damage at 0 (a debuffed weapon whiffs, it never heals), the fire-rate multiplier floors at 0.05 (a debuffed weapon fires 20× slower, never every frame), AoE radii floor at 0 (tighter, never mirrored), crit damage and ailment effect / duration floor at 0 (DoT and chain ticks never invert into healing), move speed floors at 0 (rooted, never walks backwards), negative regen flips to an HP drain floored at 1 (debt eats you alive but never outright kills), negative XP gain subtracts XP (the bar clamps at 0%), and negative magnet / drop rate / projectile / pierce / summon counts simply yield nothing. The stats panel shows true minus signs (−) on every delta row.
 - First time a weapon joins the belt it permanently grants its **gear bonus** synergy, listed per weapon below and in the in-run GEAR BONUS ledger.
 - **Summon stacks** ("More Spirits") add vortex conversion rolls and jiangshi cap (base 8, +2 per stack, 18 s lifetime), extra Stove Turret beams, and nothing else.
+- **Projectile-family cards** scale every projectile weapon (waffle · mahjong · slipper · bottle): **Heavy Caliber 巨型彈頭** (+15% size per stack) scales the collision radius AND stamps `pr.sizeMul` so the drawn sprite grows 1:1 with the hitbox; **High Velocity 超音速彈道** (+18% velocity per stack) scales launch speed — lobs shorten flight duration instead of stretching range. **Extra Round / Through & Through** add a guaranteed +1 projectile / +1 pierce per stack.
 - Camera note: screen shake + zoom punch fire only on **player damage taken** and **weapon-skill impacts** — primary swings, crits, kills and enemy impacts stay VFX-only.
 
 ## Arsenal Overview
@@ -31,7 +32,7 @@ This catalog describes the nine weapons of the arsenal implemented in `src/weapo
 
 ## Neon Cleaver — 霓虹斬
 
-- Gear bonus: **+7.5% attack speed · +5% move speed · +1 shield**
+- Gear bonus: **+7.5% attack speed · +5% move speed · +2 shields**
 - Unlock: none — starting kit (pick any of the 9 on the title screen)
 - Color `#ff2a85` · icon `cleaver`
 
@@ -46,8 +47,8 @@ Ailment: **Shock 35%** — chain lightning arcs to up to 3 foes within 260 px fo
 
 ## Waffle Gatling — 雞蛋仔重砲
 
-- Gear bonus: **+12.5% crit**
-- Unlock: level 3
+- Gear bonus: **+25% crit · +45% crit damage**
+- Acquisition: boss **Red Pocket (利是)**
 - Color `#ffc400` · icon `waffle`
 
 Rapid gatling of waffle rounds (1 + projectile stacks per 0.2 s volley), 660 px/s, piercing kind with 2 bounces. The lowest per-hit damage in the arsenal and the highest hit count — the crit engine of the game.
@@ -61,8 +62,8 @@ Ailment: **Slow 100%** — 3.8 s of reduced movement. Summon tag: shares the vor
 
 ## Charm Fan — 靈符寶扇
 
-- Gear bonus: **−12.5% skill cooldown · +6 HP/s**
-- Unlock: level 6
+- Gear bonus: **+20% skill cooldown reduction · +6 HP/s**
+- Acquisition: boss **Red Pocket (利是)**
 - Color `#00e676` · icon `fan`
 
 No primary fire — the fan orbits **3 joss-paper talismans** (+1 per Ancestral Charms stack) at 84 px, spinning faster while you move, ticking each foe every 0.42 s. Talismans deal double damage to caged foes.
@@ -76,8 +77,8 @@ Ailment: **Curse 100%** — 5 s; cursed foes deal up to 30% less damage with you
 
 ## Mahjong Cannon — 麻雀大砲
 
-- Gear bonus: **+31.25% crit damage**
-- Unlock: level 9
+- Gear bonus: **+30% crit damage**
+- Acquisition: boss **Red Pocket (利是)**
 - Color `#00e5ff` · icon `mahjong`
 
 Three-tile spread volley (+ projectile stacks), 820 px/s, 1.7 s life, 4 bounces, piercing kind. Face-up tiles tumble with per-projectile spin.
@@ -91,8 +92,8 @@ Ailment: **Stun 40%** — 0.65 s of halted movement and attacks.
 
 ## Legendary Slipper — 奪命拖鞋
 
-- Gear bonus: **+10% move speed · +13 max HP**
-- Unlock: level 12
+- Gear bonus: **+10% crit · +15% move speed**
+- Acquisition: boss **Red Pocket (利是)**
 - Color `#59b7ff` · icon `slipper`
 
 Boomerang throw: the slipper carries infinite pierce out and curves home on the return leg, re-arming its per-pass hit set so every foe gets slapped once per direction of travel.
@@ -106,8 +107,8 @@ Ailment: **Fear 35%** — 2.6 s of panicked fleeing.
 
 ## Folding Stool — 摺凳
 
-- Gear bonus: **+50 max HP · +7.5% armor · +6 HP/s** (armor feeds the hyperbolic diminishing-returns pool — see `CARDS.md`)
-- Unlock: level 15
+- Gear bonus: **+50 max HP · +7.5% armor · +6 HP/s · −5% move speed** (armor feeds the hyperbolic diminishing-returns pool — see `CARDS.md`)
+- Acquisition: boss **Red Pocket (利是)**
 - Color `#ff4d5e` · icon `stool`
 
 Sit-down fortress primary: lift 0.21 s, slam 0.14 s, impact radius 142 px × melee AoE. The heaviest base damage of the melee line.
@@ -122,7 +123,7 @@ Ailment: **Crush 40%** — the hit itself lands an extra 55% × effect heavy kno
 ## Old Ox Cleaver — 老牛牛肉刀
 
 - Gear bonus: **+38 max HP · +18.75% attack speed · +6 HP/s**
-- Unlock: level 18
+- Acquisition: boss **Red Pocket (利是)**
 - Color `#e53950` · icon `oxc`
 
 Butcher's spin: one and a half full turns through a 116 px × melee AoE disc in 0.42 s, raised-tremble wind-up into the whirl. Bleeding foes nearby feed its fire rate.
@@ -136,8 +137,8 @@ Ailment: **Bleed 100%** — 4.5 s damage-over-time at 10% of pool per stack; sta
 
 ## Shattered Bottle — 爆樽
 
-- Gear bonus: **+8.75% attack speed · +1 shield · +3.75% move speed**
-- Unlock: level 21
+- Gear bonus: **+15% attack speed · −50% crit · −30% crit damage** (the fizzy guard trades crit for tempo)
+- Acquisition: boss **Red Pocket (利是)**
 - Color `#3ddc84` · icon `bottle`
 
 Lob weapon: one thrown bottle per volley (+ projectile stacks) over a 360 px × AoE range; the bottle shatters on impact into a shard burst. The lowest base damage and the loudest explosions in the market.
@@ -151,8 +152,8 @@ Ailment: none — pure burst and field control. (Nova and caltrops also break en
 
 ## Feather Duster — 雞毛掃
 
-- Gear bonus: **+31.25% magnet · +5% move speed · +1 HP/s**
-- Unlock: level 24
+- Gear bonus: **+30% magnet · −15% move speed · +1 HP/s**
+- Acquisition: boss **Red Pocket (利是)**
 - Color `#ff8ac2` · icon `duster`
 
 Whip snap: the duster lash extends from 25% to full reach at 396 px × melee AoE in 0.36 s, feathers spraying along the line — crowd clear at range.

@@ -29,6 +29,8 @@ const G = {
   wbase: null, wsm: null, // per-weapon flat Base Damage · Active Skill Damage Multiplier
   belt: [0], // equipped weapon slots (max 4) — weapon indices into WEAPONS
   stack: {}, synSet: null, // card-id → pick count (stack UI) · live weapon synergies
+  cardRefreshes: 0,        // +1 Card Refresh charges from rare world drops
+  reveal: null, revealQ: [], // New Weapon Acquired showcase (live · queued pocket weapons)
   cam: new Camera(), vw: 0, vh: 0, dpr: 1, mouseWX: 0, mouseWY: 0,
   levelQueue: 0, coinCd: 0, vign: null, redVign: null, goldVign: null,
   flashT: 0, flashCol: '#ff1744', // screen-edge event wash (hurt = red, boss = gold)
@@ -72,6 +74,7 @@ function reset() {
     aoe: CFG.stats.aoe, proj: CFG.stats.proj, pierce: CFG.stats.pierce,
     summons: CFG.stats.summons, xpGain: CFG.stats.xpGain, dropRate: CFG.stats.dropRate,
     ailmentChance: CFG.stats.ailmentChance, ailmentEffect: CFG.stats.ailmentEffect, ailmentDuration: CFG.stats.ailmentDuration,
+    projSize: 0, projSpeed: 0, // projectile-family scaling stacks (Heavy Caliber / High Velocity)
   };
   G.wrate = [1, 1, 1, 1, 1, 1, 1, 1, 1]; G.wlv = [1, 1, 1, 1, 1, 1, 1, 1, 1];
   G.wsk = [1, 1, 1, 1, 1, 1, 1, 1, 1]; // per-weapon skill-cooldown mastery
@@ -82,6 +85,8 @@ function reset() {
   G.belt = [G.startWpn];               // max 4 equipped weapon slots
   G.time = 0; G.kills = 0; G.hitstop = 0; G.hitstopCd = 0; G.levelQueue = 0;
   G.fanN = 0; G.flashT = 0; G.coinCd = 0; // clear run-scoped residue (talisman count, event wash)
+  G.cardRefreshes = 0;                  // draft reroll charges (rare world drops)
+  G.reveal = null; G.revealQ.length = 0; // clear any live weapon-acquisition showcase
   G.dir = { spawnT: 1.2, nextBoss: 120, bossCount: 0 };
   W.reset(G);
   Particles.reset();
@@ -313,14 +318,86 @@ function addXp(n) {
   if (leveled && G.state === 'play') openDraft();
 }
 
-function jackpot() {
-  const pool = UPGS.filter(u => u.wpn === undefined || G.belt.includes(u.wpn)).sort(() => Math.random() - 0.5).slice(0, 3);
+/* ---------------- red pocket (利是) — boss weapon acquisition ----------------
+   Every boss drops a red pocket. Collecting it FORCES a random unequipped
+   weapon into a free belt slot (its CFG.syn passive gear synergy goes live
+   instantly) and runs the full New Weapon Acquired celebration — a brief
+   dramatic freeze window with a spring-in card reveal, golden/crimson
+   particle bursts and a fanfare sting. When the belt is FULL or every
+   weapon in the roster is already owned, the pocket pays out instead:
+   heal + XP stash + coin shower, so it never feels dead. */
+const BELT_MAX = 4;
+
+/* Equip a random unequipped weapon. Returns the granted index, or -1 when
+   no free slot or no candidates remain (→ red-pocket payout fallback). */
+function grantPocketWeapon() {
+  if (G.belt.length >= BELT_MAX) return -1;
+  const owned = new Set(G.belt);
+  const cands = [];
+  for (let i = 0; i < WEAPONS.length; i++) if (!owned.has(i)) cands.push(i);
+  if (!cands.length) return -1;
+  const idx = cands[(Math.random() * cands.length) | 0];
+  G.belt.push(idx);
+  applySynergy(G, idx);            // passive gear bonus activates immediately
+  UI.paintBelt(G);                 // new belt-slot icon
+  UI.popSlot(G.belt.length - 1);   // slot pop juice
+  return idx;
+}
+
+/* Consolation payout — belt full / whole roster owned. */
+function redPocketPayout() {
   const p = G.player;
-  p.hp = Math.min(p.maxHp, p.hp + 30);
-  for (const u of pool) u.apply(G);
+  p.hp = Math.min(p.maxHp, p.hp + 50);
+  addXp(Math.max(15, Math.round(p.xpNext * 0.3)));
+  for (let i = 0; i < 10; i++) {
+    const a = rand(TAU), d = rand(18, 60);
+    G.pickups.push({
+      kind: 'coin', x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d,
+      vx: Math.cos(a) * rand(120, 260), vy: Math.sin(a) * rand(120, 260) - 60,
+      seed: rand(10), t: 0, magnet: false, val: 3,
+    });
+  }
   A.sfx('chest');
   Particles.confetti(p.x, p.y - 20, 30);
-  Particles.callout(p.x, p.y - 56, 'JACKPOT 利是!', '#ffc400');
+  Particles.ring(p.x, p.y, '#ffc400', 130, 8);
+  Particles.callout(p.x, p.y - 56, '利是滿載! FULL LOAD!', '#ffc400');
+}
+
+/* Red pocket pickup entry point — weapon grant first, payout as fallback. */
+function redPocket() {
+  const idx = grantPocketWeapon();
+  if (idx < 0) redPocketPayout();
+  else celebrateWeapon(idx);
+}
+
+/* ---------------- New Weapon Acquired celebration ----------------
+   Queued showcases: the world holds its breath (G.reveal) while particles,
+   camera and HUD stay live — enemies, weapons and pickups freeze, so the
+   reveal can never deal or take unfair damage. Click / Space / Enter
+   dismisses early; a short i-frame grace covers the resume. */
+function celebrateWeapon(idx) {
+  G.revealQ.push(idx);
+  if (!G.reveal) startReveal();
+}
+
+function startReveal() {
+  const idx = G.revealQ.shift();
+  const p = G.player, w = WEAPONS[idx];
+  G.reveal = { wpn: idx, t: 0, life: 3.2 };
+  A.sfx('weaponget');
+  // golden / crimson red-pocket burst at the player's feet
+  Particles.ring(p.x, p.y, '#ffc400', 165, 9);
+  Particles.ring(p.x, p.y, w.color, 115, 7);
+  Particles.confetti(p.x, p.y - 24, 34);
+  Particles.callout(p.x, p.y - 60, '新武器! NEW WEAPON!', '#ffc400');
+  UI.showWeaponReveal(G, idx);
+}
+
+function endReveal() {
+  G.reveal = null;
+  UI.hideWeaponReveal();
+  G.player.iframe = Math.max(G.player.iframe, 0.6); // resume grace — no cheap snipes
+  if (G.revealQ.length) startReveal(); // next pocket weapon (duo-boss double drop)
 }
 
 function updatePickups(dt) {
@@ -378,40 +455,23 @@ function updatePickups(dt) {
           Particles.callout(p.x, p.y - 44, '吸!, 全部!', '#00e5ff');
           Particles.ring(p.x, p.y, '#00e5ff', 135, 6); // acquisition shockwave
           break;
-        case 'chest': jackpot(); break;
+        case 'refresh':
+          /* ★ Prismatic +1 Card Refresh badge — a draft reroll charge. */
+          G.cardRefreshes++;
+          A.sfx('refresh');
+          Particles.callout(p.x, p.y - 48, '⟳ +1 REFRESH', '#ffd54a');
+          Particles.ring(p.x, p.y, '#ffd54a', 120, 6);
+          Particles.sparks(p.x, p.y - 16, '#ffc400', 8, 240);
+          break;
+        case 'chest': redPocket(); break;
       }
     }
   }
 }
 
-/* ---------------- upgrades & level-up draft ---------------- */
-/* Weapon-acquisition cards advertise their permanent GEAR BONUS (the
-   weapon → player stat synergy granted the moment it's acquired). */
-const synTxt = i => (CFG.syn[i] && CFG.syn[i].txt) || '';
-const unlockDesc = (i, extra) =>
-  '<b>NEW WEAPON</b> — ' + extra + ' Auto-equips to a free belt slot.' +
-  '<br><span class="syn">GEAR BONUS · ' + synTxt(i) + '</span>' +
-  (WEAPONS[i].ailment ? '<br><span class="syn">' + WEAPONS[i].ailment.toUpperCase() + ' · ' + Math.round(WEAPONS[i].baseAilmentChance * 100) + '% BASE CHANCE</span>' : '');
-const unlockApply = i => g => {
-  if (g.belt.length < BELT_MAX && !g.belt.includes(i)) { g.belt.push(i); applySynergy(g, i); }
-};
-const UNLOCK_CARDS = [
-  null,
-  { id: 'u1', icon: 'waffle', name: WEAPONS[1].name, cn: WEAPONS[1].en, rarity: 2, desc: unlockDesc(1, 'rapid bouncy egg waffles + syrup puddles'), apply: unlockApply(1) },
-  { id: 'u2', icon: 'fan', name: WEAPONS[2].name, cn: WEAPONS[2].en, rarity: 2, desc: unlockDesc(2, 'orbiting talismans that spin faster as you move'), apply: unlockApply(2) },
-  { id: 'u3', icon: 'mahjong', name: WEAPONS[3].name, cn: WEAPONS[3].en, rarity: 2, desc: unlockDesc(3, 'ricocheting mahjong tile spread'), apply: unlockApply(3) },
-  { id: 'u4', icon: 'slipper', name: WEAPONS[4].name, cn: WEAPONS[4].en, rarity: 2, desc: unlockDesc(4, 'boomerang slippers that slap crowds home'), apply: unlockApply(4) },
-  { id: 'u5', icon: 'stool', name: WEAPONS[5].name, cn: WEAPONS[5].en, rarity: 2, desc: unlockDesc(5, 'heavy 270° stool arcs + sit-down fortress'), apply: unlockApply(5) },
-  { id: 'u6', icon: 'oxc', name: WEAPONS[6].name, cn: WEAPONS[6].en, rarity: 2, desc: unlockDesc(6, 'bleeding butcher spins + execute'), apply: unlockApply(6) },
-  { id: 'u7', icon: 'bottle', name: WEAPONS[7].name, cn: WEAPONS[7].en, rarity: 2, desc: unlockDesc(7, 'glass splinter cone + fizz frenzy'), apply: unlockApply(7) },
-  { id: 'u8', icon: 'duster', name: WEAPONS[8].name, cn: WEAPONS[8].en, rarity: 2, desc: unlockDesc(8, 'whip cracks, static charge + dust tornado'), apply: unlockApply(8) },
-];
-const UNLOCK_LV = [0, 3, 6, 9, 12, 15, 18, 21, 24];
-const BELT_MAX = 4;
-
 /* ---------------- weapon → player stat synergy ----------------
    Every weapon in the arsenal carries a thematic passive. The first
-   time a weapon joins the belt (starting pick or unlock card) its
+   time a weapon joins the belt (starting pick or red-pocket grant) its
    bonus is granted permanently and listed in the stats panel. */
 function applySynergy(g, i) {
   if (!g.synSet || g.synSet.has(i)) return;
@@ -475,13 +535,20 @@ const UPGS = [
   { id: 'oc', icon: 'fist', name: 'Overclocked Street God', cn: '強到喊', rarity: 2, desc: '<b>+8%</b> damage AND <b>+8%</b> fire rate — <i>stacks!</i> 勁!', apply: g => { g.stats.dmg += 0.08; g.stats.rate += 0.08; } },
   /* --- new global & conditional stat cards --- */
   { id: 'proj', icon: 'proj', name: 'Extra Round', cn: '多射一發', rarity: 2, has: g => g.belt.some(w => CFG.projWeapons.includes(w)),
-    desc: '<b>+0.8 projectile on average</b> from every projectile weapon — <i>stacks!</i>', apply: g => { g.stats.proj += 0.8; } },
-  { id: 'aoe', icon: 'aoe', name: 'Big Area Gang', cn: '範圍加大', rarity: 1,
+    desc: '<b>+1 projectile</b> (guaranteed) from every projectile weapon — <i>stacks!</i>', apply: g => { g.stats.proj += 1; } },
+  { id: 'aoe', icon: 'aoe', name: 'Big Area Gang', cn: '範圍加大', rarity: 2,
     desc: '<b>+9.6% area of effect</b> — sweeps, blasts & fields all grow — <i>stacks!</i>', apply: g => { g.stats.aoe += CFG.aoe.perStack; } },
   { id: 'summon', icon: 'summon', name: 'More Spirits', cn: '多一隻', rarity: 2, has: g => g.belt.some(w => CFG.summonWeapons.includes(w)),
     desc: '<b>+0.8 summon on average</b> — extra vortex jiangshi & stove-turret beams — <i>stacks!</i>', apply: g => { g.stats.summons += 0.8; } },
   { id: 'pierce', icon: 'pierce', name: 'Through & Through', cn: '一穿到底', rarity: 2, has: g => g.belt.some(w => CFG.projWeapons.includes(w)),
-    desc: '<b>+0.8 pierce on average</b> — projectiles keep flying through foes — <i>stacks!</i>', apply: g => { g.stats.pierce += 0.8; } },
+    desc: '<b>+1 pierce</b> (guaranteed) — projectiles keep flying through foes — <i>stacks!</i>', apply: g => { g.stats.pierce += 1; } },
+  /* --- projectile-family scaling cards (both gated on a projectile weapon) --- */
+  { id: 'psize', icon: 'psize', name: 'Heavy Caliber', cn: '巨型彈頭', rarity: 1, has: g => g.belt.some(w => CFG.projWeapons.includes(w)),
+    desc: '<b>+15% projectile size</b> — sprite AND hitbox grow together, 1:1 — <i>stacks!</i>',
+    apply: g => { g.stats.projSize += CFG.projSize.perStack; } },
+  { id: 'pspeed', icon: 'pspeed', name: 'High Velocity', cn: '超音速彈道', rarity: 0, has: g => g.belt.some(w => CFG.projWeapons.includes(w)),
+    desc: '<b>+18% projectile velocity</b> — rounds fly hotter across the market — <i>stacks!</i>',
+    apply: g => { g.stats.projSpeed += CFG.projSpeed.perStack; } },
   { id: 'xpgain', icon: 'xpgain', name: 'Octopus Wisdom', cn: '章魚智慧', rarity: 1,
     desc: '<b>+15% XP gained</b> from every pickup — <i>stacks!</i>', apply: g => { g.stats.xpGain += CFG.xpGain.perStack; } },
   { id: 'droprate', icon: 'droprate', name: 'Lucky Sweep', cn: '執到手軟', rarity: 1,
@@ -496,18 +563,18 @@ const UPGS = [
     desc: '<b>+16% Ailment Duration</b> — extends all time-based enemy ailments — <i>stacks!</i>',
     apply: g => { g.stats.ailmentDuration += 0.16; } },
   /* --- equipped-weapon-only upgrades --- */
-  { id: 'wd0', wpn: 0, icon: 'cleaver', name: 'Sharper Neon', cn: '霓虹斬利刃', rarity: 1, desc: '霓虹斬 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[0] *= 1.24; } },
-  { id: 'wd1', wpn: 1, icon: 'waffle', name: 'Extra Batter', cn: '雞蛋仔加漿', rarity: 1, desc: '雞蛋仔重砲 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[1] *= 1.24; } },
-  { id: 'wd2', wpn: 2, icon: 'fan', name: 'Ancestral Charms', cn: '祖傳靈符', rarity: 1, desc: '靈符寶扇 deals <b>+24%</b> damage and averages +0.8 talisman — <i>stacks!</i>', apply: g => { g.wlv[2] *= 1.24; if (Math.random() < 0.8) g.fanN = (g.fanN || 0) + 1; } },
-  { id: 'wd3', wpn: 3, icon: 'mahjong', name: 'Weighted Tiles', cn: '麻雀加重', rarity: 1, desc: '麻雀大砲 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[3] *= 1.24; } },
+  { id: 'wd0', wpn: 0, icon: 'cleaver', name: 'Sharper Neon', cn: '霓虹斬利刃', rarity: 0, desc: '霓虹斬 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[0] *= 1.24; } },
+  { id: 'wd1', wpn: 1, icon: 'waffle', name: 'Extra Batter', cn: '雞蛋仔加漿', rarity: 0, desc: '雞蛋仔重砲 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[1] *= 1.24; } },
+  { id: 'wd2', wpn: 2, icon: 'fan', name: 'Ancestral Charms', cn: '祖傳靈符', rarity: 0, desc: '靈符寶扇 deals <b>+24%</b> damage and averages +0.8 talisman — <i>stacks!</i>', apply: g => { g.wlv[2] *= 1.24; if (Math.random() < 0.8) g.fanN = (g.fanN || 0) + 1; } },
+  { id: 'wd3', wpn: 3, icon: 'mahjong', name: 'Weighted Tiles', cn: '麻雀加重', rarity: 0, desc: '麻雀大砲 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[3] *= 1.24; } },
   { id: 'wr0', wpn: 0, icon: 'clock', name: 'Wrist Flick', cn: '甩手斬', rarity: 0, desc: '霓虹斬 swings <b>+20%</b> faster — <i>stacks!</i>', apply: g => { g.wrate[0] *= 1.2; } },
   { id: 'wr1', wpn: 1, icon: 'clock', name: 'Oiled Hopper', cn: '加機油', rarity: 0, desc: '雞蛋仔重砲 fires <b>+20%</b> faster — <i>stacks!</i>', apply: g => { g.wrate[1] *= 1.2; } },
   { id: 'wr3', wpn: 3, icon: 'clock', name: 'Dealing Dealer', cn: '自摸手速', rarity: 0, desc: '麻雀大砲 fires <b>+20%</b> faster — <i>stacks!</i>', apply: g => { g.wrate[3] *= 1.2; } },
-  { id: 'wd4', wpn: 4, icon: 'slipper', name: 'Grippy Soles', cn: '拖鞋加鞋帶', rarity: 1, desc: '奪命拖鞋 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[4] *= 1.24; } },
-  { id: 'wd5', wpn: 5, icon: 'stool', name: 'Reinforced Hinges', cn: '摺凳加固', rarity: 1, desc: '摺凳 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[5] *= 1.24; } },
-  { id: 'wd6', wpn: 6, icon: 'oxc', name: 'Honed Old Ox', cn: '老牛開刃', rarity: 1, desc: '老牛牛肉刀 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[6] *= 1.24; } },
-  { id: 'wd7', wpn: 7, icon: 'bottle', name: 'Pressure Grade', cn: '爆樽增壓', rarity: 1, desc: '爆樽 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[7] *= 1.24; } },
-  { id: 'wd8', wpn: 8, icon: 'duster', name: 'Fluff Reload', cn: '雞毛補充', rarity: 1, desc: '雞毛掃 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[8] *= 1.24; } },
+  { id: 'wd4', wpn: 4, icon: 'slipper', name: 'Grippy Soles', cn: '拖鞋加鞋帶', rarity: 0, desc: '奪命拖鞋 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[4] *= 1.24; } },
+  { id: 'wd5', wpn: 5, icon: 'stool', name: 'Reinforced Hinges', cn: '摺凳加固', rarity: 0, desc: '摺凳 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[5] *= 1.24; } },
+  { id: 'wd6', wpn: 6, icon: 'oxc', name: 'Honed Old Ox', cn: '老牛開刃', rarity: 0, desc: '老牛牛肉刀 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[6] *= 1.24; } },
+  { id: 'wd7', wpn: 7, icon: 'bottle', name: 'Pressure Grade', cn: '爆樽增壓', rarity: 0, desc: '爆樽 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[7] *= 1.24; } },
+  { id: 'wd8', wpn: 8, icon: 'duster', name: 'Fluff Reload', cn: '雞毛補充', rarity: 0, desc: '雞毛掃 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[8] *= 1.24; } },
   { id: 'wr4', wpn: 4, icon: 'clock', name: 'Slipper Toss', cn: '掟拖鞋', rarity: 0, desc: '奪命拖鞋 hurls <b>+20%</b> faster — <i>stacks!</i>', apply: g => { g.wrate[4] *= 1.2; } },
   { id: 'wr5', wpn: 5, icon: 'clock', name: 'Stall Rhythm', cn: '檔主手速', rarity: 0, desc: '摺凳 swings <b>+20%</b> faster — <i>stacks!</i>', apply: g => { g.wrate[5] *= 1.2; } },
   { id: 'wr6', wpn: 6, icon: 'clock', name: 'Carnival Hands', cn: '牛肉刀手', rarity: 0, desc: '老牛牛肉刀 spins <b>+20%</b> faster — <i>stacks!</i>', apply: g => { g.wrate[6] *= 1.2; } },
@@ -519,7 +586,7 @@ const UPGS = [
 function skillUpCard(i) {
   const w = WEAPONS[i];
   return {
-    id: 'sk' + i, icon: w.icon, name: w.name + ' 精進', cn: 'SKILL MASTERY', rarity: 1,
+    id: 'sk' + i, icon: w.icon, name: w.name + ' 精進', cn: 'SKILL MASTERY', rarity: 0,
     desc: '<b>' + w.name + '</b> tactical skills cool down <b>-16%</b> — <i>stacks!</i>',
     apply: g => { g.wsk[i] *= 0.84; },
   };
@@ -532,7 +599,7 @@ function baseDmgCard(i) {
   const w = WEAPONS[i];
   const flat = Math.max(4, Math.round(w.dmg * 0.75)) * 0.8;
   return {
-    id: 'bd' + i, icon: w.icon, name: w.name + ' 開刃', cn: 'BASE DAMAGE', rarity: 1,
+    id: 'bd' + i, icon: w.icon, name: w.name + ' 開刃', cn: 'BASE DAMAGE', rarity: 0,
     desc: '<b>+' + flat + ' Base Damage</b> to ' + w.name + ' — boosts its primary attacks AND LMB / RMB skills.',
     apply: g => { g.wbase[i] += flat; },
   };
@@ -543,16 +610,18 @@ function baseDmgCard(i) {
 function skillMultCard(i) {
   const w = WEAPONS[i];
   return {
-    id: 'sm' + i, icon: w.icon, name: w.name + ' 調校', cn: 'SKILL MULT', rarity: 1,
+    id: 'sm' + i, icon: w.icon, name: w.name + ' 調校', cn: 'SKILL MULT', rarity: 0,
     desc: '<b>' + w.name + '</b> Active Skill Damage Multiplier: <b>+20% (1.20x)</b> on LMB / RMB skills.',
     apply: g => { g.wsm[i] *= 1.2; },
   };
 }
 
+let draftPick = null; // active draft's pick handler — kept for the reroll button
+
 function openDraft() {
   G.state = 'levelup';
   A.sfx('levelup');
-  const pickCard = ch => {
+  draftPick = ch => {
     ch.apply(G);
     G.stack[ch.id] = (G.stack[ch.id] || 0) + 1; // stack ledger for card badges
     // acquisition juice: confetti burst + shout at the player's feet
@@ -562,10 +631,19 @@ function openDraft() {
     else A.sfx('syn');
     Particles.callout(p.x, p.y - 58, ch.name, '#ffc400');
     G.levelQueue--;
-    if (G.levelQueue > 0) UI.showLevelUp(G, buildChoices(), pickCard);
+    if (G.levelQueue > 0) UI.showLevelUp(G, buildChoices(), draftPick);
     else { UI.hideLevelUp(); G.state = 'play'; }
   };
-  UI.showLevelUp(G, buildChoices(), pickCard);
+  UI.showLevelUp(G, buildChoices(), draftPick);
+}
+
+/* "Refresh All" — spend one rare +1 Refresh charge to cleanly re-roll all
+   four offered cards (R key or the draft button). */
+function draftRefresh() {
+  if (G.state !== 'levelup' || G.cardRefreshes <= 0) return;
+  G.cardRefreshes--;
+  A.sfx('reroll');
+  UI.showLevelUp(G, buildChoices(), draftPick);
 }
 
 function buildChoices() {
@@ -583,23 +661,12 @@ function buildChoices() {
   // 1) GUARANTEED player stat slot — weighted random (rarity × jitter)
   push(weightedPick(eligible(pAll), CFG.cards.jitter[0], CFG.cards.jitter[1], CFG.cards.rarW));
 
-  // 2) New Weapon Unlock — weighted random among level-gated, unowned
-  //    candidates, with wide jitter + a chance of a SECOND offer, so run
-  //    builds stop feeling like the same fixed unlock order every time.
-  if (G.belt.length < BELT_MAX) {
-    const cands = [];
-    for (let i = 0; i < 9; i++) {
-      if (UNLOCK_CARDS[i] && !G.belt.includes(i) && G.player.lv >= UNLOCK_LV[i]) cands.push(UNLOCK_CARDS[i]);
-    }
-    if (cands.length) {
-      push(weightedPick(cands, CFG.cards.unlockJitter[0], CFG.cards.unlockJitter[1]));
-      if (cands.length > 1 && G.belt.length < BELT_MAX && Math.random() < CFG.cards.doubleUnlock) {
-        push(weightedPick(cands.filter(c => !seen.has(c.id)), CFG.cards.unlockJitter[0], CFG.cards.unlockJitter[1]));
-      }
-    }
-  }
+  /* NOTE — weapon acquisition no longer lives in the draft pool: the boss
+     RED POCKET (利是) is the sole weapon-grant pipeline (see redPocket()),
+     so every draft slot focuses on stats, projectile family and weapon
+     upgrades. */
 
-  // 3) Equipped-weapon upgrades — Base Damage, Active Skill Multiplier,
+  // 2) Equipped-weapon upgrades — Base Damage, Active Skill Multiplier,
   //    skill-cooldown mastery and weapon damage / rate cards
   const wPool = [];
   for (const i of G.belt) wPool.push(baseDmgCard(i), skillMultCard(i), skillUpCard(i));
@@ -608,7 +675,7 @@ function buildChoices() {
   wElig.sort(() => Math.random() - 0.5);
   for (const u of wElig) if (push(u) && out.length >= N) break;
 
-  // 4) Fill remaining slots with weighted player passives.
+  // 3) Fill remaining slots with weighted player passives.
   while (out.length < N) {
     let c = weightedPick(eligible(pAll.filter(u => !seen.has(u.id))), CFG.cards.jitter[0], CFG.cards.jitter[1], CFG.cards.rarW);
     if (!c) c = weightedPick(pAll.filter(u => !seen.has(u.id)), CFG.cards.jitter[0], CFG.cards.jitter[1], CFG.cards.rarW);
@@ -621,6 +688,14 @@ function buildChoices() {
 function handleActions() {
   const p = G.player;
   if (G.state === 'play') {
+    /* ★ New Weapon Acquired showcase swallows combat input: the banner is
+       dismissed by click / Space / Enter and nothing else fires mid-reveal
+       (the world is frozen anyway — no unfair skill waste). */
+    if (G.reveal) {
+      if (input.lpress || input.rdown || input.pressed(' ') || input.pressed('enter')) endReveal();
+      input.wheelDir = 0;
+      return;
+    }
     // mouse wheel cycles the equipped belt slots
     if (input.wheelDir) {
       const n = G.belt.length;
@@ -661,6 +736,8 @@ function handleActions() {
   } else if (G.state === 'paused') {
     if (input.pressed('p')) { G.state = 'play'; UI.showPause(G, false); }
   } else if (G.state === 'levelup') {
+    // R — spend a +1 Refresh charge to re-roll all four cards
+    if (input.pressed('r')) draftRefresh();
     for (let i = 0; i < 4; i++) {
       if (input.pressed(String(i + 1))) {
         const cards = UI.el.cards.children;
@@ -689,6 +766,21 @@ function tick(dt) {
       G.cam.update(dt, G.player, G.vw, G.vh);
       break;
     case 'play': {
+      /* ★ Weapon-acquisition showcase — the world holds its breath while
+         the red-pocket banner runs: particles, camera and HUD stay live
+         (celebratory embers keep falling), enemies / weapons / pickups
+         freeze, so the reveal never deals or takes unfair damage. */
+      if (G.reveal) {
+        G.reveal.t += dt;
+        const rp = G.player;
+        if (Math.random() < dt * 26) Particles.sparks(rp.x + rand(-74, 74), rp.y + rand(-52, 30), Math.random() < 0.5 ? '#ffc400' : '#ff2a85', 1, 170);
+        if (Math.random() < dt * 9) Particles.confetti(rp.x + rand(-90, 90), rp.y - 64, 1);
+        Particles.update(G, dt);
+        G.cam.update(dt, rp, G.vw, G.vh);
+        UI.update(G);
+        if (G.reveal.t >= G.reveal.life) endReveal();
+        break;
+      }
       G.time += dt;
       if (G.bossIntroT > 0) G.bossIntroT -= dt;
       E.updateDirector(G, dt);
@@ -880,6 +972,8 @@ UI.init(G, {
   onResume() { G.state = 'play'; UI.showPause(G, false); },
   onSwap(i) { if (W.swap(G, i)) UI.popSlot(i); },
   onPickStart(i) { G.startWpn = i; },
+  onDraftRefresh() { draftRefresh(); },
+  onRevealDismiss() { if (G.reveal) endReveal(); },
 });
 
 addEventListener('keydown', e => {
@@ -897,6 +991,16 @@ addEventListener('keydown', e => {
 
 window.G = G; window.IN = input; window.WR = W; window.EC = E; window.AXP = addXp;
 window.UI = UI; window.ARMOR = getEffectiveArmor; // debug handles
+/* Sprint debug bank — red-pocket pipeline, draft builder and card pool
+   exposed for the headless playtest harness. */
+window.KC = {
+  CFG, WEAPONS, UPGS,
+  buildChoices, openDraft, draftRefresh,
+  redPocket, grantPocketWeapon, redPocketPayout,
+  celebrateWeapon, startReveal, endReveal,
+  projSizeMul: () => Math.max(0.2, 1 + (G.stats.projSize || 0)),
+  projSpeedMul: () => Math.max(0.2, 1 + (G.stats.projSpeed || 0)),
+};
 
 let acc = 0, last = performance.now();
 function raf(ts) {

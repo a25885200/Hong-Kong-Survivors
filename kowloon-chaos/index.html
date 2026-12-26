@@ -97,6 +97,8 @@
         <div class="sp-row"><canvas class="sp-ic" width="24" height="24" data-ic="aoe"></canvas><span class="sp-k">AOE</span><b class="sp-v" data-k="aoe">+0%</b></div>
         <div class="sp-row"><canvas class="sp-ic" width="24" height="24" data-ic="proj"></canvas><span class="sp-k">PROJECTILE</span><b class="sp-v" data-k="proj">+0</b></div>
         <div class="sp-row"><canvas class="sp-ic" width="24" height="24" data-ic="pierce"></canvas><span class="sp-k">PIERCE</span><b class="sp-v" data-k="pierce">+0</b></div>
+        <div class="sp-row"><canvas class="sp-ic" width="24" height="24" data-ic="psize"></canvas><span class="sp-k">PROJ SIZE</span><b class="sp-v" data-k="psize">+0%</b></div>
+        <div class="sp-row"><canvas class="sp-ic" width="24" height="24" data-ic="pspeed"></canvas><span class="sp-k">PROJ SPD</span><b class="sp-v" data-k="pspd">+0%</b></div>
         <div class="sp-row"><canvas class="sp-ic" width="24" height="24" data-ic="summon"></canvas><span class="sp-k">SUMMON</span><b class="sp-v" data-k="summon">+0</b></div>
         <div class="sp-row"><canvas class="sp-ic" width="24" height="24" data-ic="xpgain"></canvas><span class="sp-k">XP GAIN</span><b class="sp-v" data-k="xpg">+0%</b></div>
         <div class="sp-row"><canvas class="sp-ic" width="24" height="24" data-ic="droprate"></canvas><span class="sp-k">DROP RATE</span><b class="sp-v" data-k="drop">+0%</b></div>
@@ -146,6 +148,27 @@
       <div id="lu-title">升級！<span>LEVEL UP</span></div>
       <div id="lu-sub">揀一張 · PICK A FORTUNE</div>
       <div id="cards"></div>
+      <div id="lu-actions">
+        <button id="btn-refresh" class="refresh-btn" disabled>⟳ Refresh All <b>(0)</b></button>
+        <div id="lu-rhint">R · spend a rare ⟳ charge to re-roll all four cards</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ NEW WEAPON ACQUIRED — red pocket reveal ============ -->
+  <div id="wpn-reveal" class="overlay hidden">
+    <div class="wr-backdrop"></div>
+    <div class="wr-inner">
+      <div id="wr-kicker">新武器入手!<span>NEW WEAPON ACQUIRED</span></div>
+      <div id="wr-card">
+        <div id="wr-rays"></div>
+        <canvas id="wr-icon" width="150" height="150"></canvas>
+        <div id="wr-name">霓虹斬</div>
+        <div id="wr-en">NEON CLEAVER</div>
+        <div id="wr-tags"><span id="wr-ail">SHOCK · 35% BASE</span><span id="wr-slot">BELT SLOT 2 / 4</span></div>
+        <div id="wr-syn">GEAR BONUS · +7.5% ATK SPD · +5% MOV SPD · +2 SHIELD</div>
+      </div>
+      <div id="wr-hint">CLICK / SPACE — 繼續 CONTINUE</div>
     </div>
   </div>
 

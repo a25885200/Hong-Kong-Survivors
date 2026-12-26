@@ -14,7 +14,7 @@ This catalog describes the enemies, elite variants, summoned Jiangshi, and miles
 - Elite enemies have a 10% base chance, 1.32× radius, 2× HP, and 6× XP.
 - Elites replace the first coin drop with a jade pickup and display an HP bar while damaged.
 - Boss encounters are scheduled every 120 seconds and wait for the current encounter to end.
-- Boss HP uses `definition HP × 0.60 × (1 + minutes × 0.135) × 2.5 × (1 + 1.5 × prior boss encounters)`.
+- Boss HP uses `definition HP × 0.60 × (1 + minutes × 0.135) × 2.5 × (1 + 3.5 × prior boss encounters)`.
 
 ## Spawn Roster
 
@@ -236,7 +236,7 @@ Bosses appear every 120 seconds in this repeating order:
 3. Happy伯 & 屯門娜娜 — Plaza Dance Duo
 4. Jackie Chan — Master of Kung Fu
 
-Only one boss encounter is considered active at a time. Each completed boss cycle adds 25% to the encounter HP multiplier.
+Only one boss encounter is considered active at a time. Each completed boss cycle adds 350% to the encounter HP multiplier.
 
 ### Scaled sprint bosses
 

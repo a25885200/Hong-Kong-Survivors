@@ -60,6 +60,17 @@ const INK = '#120d1d';
 export const aoeM = G => Math.max(0, (G.stats && typeof G.stats.aoe === 'number' ? G.stats.aoe : 1));
 const primaryAoeM = (G, wpn) => aoeM(G) * (CFG.meleeWeapons.includes(wpn) ? CFG.aoe.meleeBase : 1);
 
+/* ---------------- projectile-family scaling ----------------
+   Heavy Caliber 巨型彈頭 stacks a SIZE multiplier; High Velocity
+   超音速彈道 stacks a SPEED multiplier. Both are read ONCE at spawn:
+   size scales the collision radius pr.r AND is stamped as pr.sizeMul so
+   the draw pass scales the sprite 1:1 with the hitbox — a bigger round
+   is never a smaller target. Speed scales launch velocity; lobs divide
+   their flight duration instead so RANGE stays constant while the round
+   flies hotter. Enemy-thrown props keep base geometry. */
+const projSizeMul = G => Math.max(0.2, 1 + ((G.stats && G.stats.projSize) || 0));
+const projSpeedMul = G => Math.max(0.2, 1 + ((G.stats && G.stats.projSpeed) || 0));
+
 /* Projectile kinds that pass through foes with per-foam bookkeeping.
    'slipper' is the boomerang exception: it carries infinite pierce so the
    return leg can re-arm via its per-pass hit set (`pr.hit` is cleared once
@@ -176,12 +187,16 @@ export const W = {
     return this.pool(G, i) * ratio * (G.wsm ? (G.wsm[i] || 1) : 1);
   },
 
-  lob(G, sx, sy, tx, ty, kind, dur, idx = 0, dmg = 0) {
+  /* sm = projectile size multiplier (Heavy Caliber) — scales the collision
+     radius and stamps pr.sizeMul for the 1:1 draw pass. Velocity scaling is
+     the caller's job: lobs shorten `dur` so range stays constant. */
+  lob(G, sx, sy, tx, ty, kind, dur, idx = 0, dmg = 0, sm = 1) {
     return spawnProj({
       kind, x: sx, y: sy, vx: (tx - sx) / dur, vy: (ty - sy) / dur,
       z: 0, vz: 650 * dur, g: 1300, dmg: dmg || (kind === 'curry' ? 60 : 16),
       life: dur + 0.4, bounce: 0, hostile: kind === 'siumai',
-      rot: rand(TAU), vrot: rand(-8, 8), seed: rand(10) + idx, r: kind === 'curry' ? 13 : (kind === 'chair' ? 16 : (kind === 'bottle' ? 13 : 8)),
+      rot: rand(TAU), vrot: rand(-8, 8), seed: rand(10) + idx, sizeMul: sm,
+      r: (kind === 'curry' ? 13 : (kind === 'chair' ? 16 : (kind === 'bottle' ? 13 : 8))) * sm,
     });
   },
 
@@ -477,11 +492,12 @@ export const W = {
     const p = G.player;
     /* Extra Round stacks add fractional extra waffles per volley. */
     const n = 1 + rollFractionalCount((G.stats && G.stats.proj) || 0);
+    const sm = projSizeMul(G), sp = projSpeedMul(G);
     let lastA = p.aim;
     for (let i = 0; i < n; i++) {
       const a = p.aim + (i - (n - 1) / 2) * 0.16 + rand(-0.07, 0.07);
       lastA = a;
-      spawnProj({ kind: 'waffle', x: p.x + Math.cos(a) * 22, y: p.y - 6 + Math.sin(a) * 22, vx: Math.cos(a) * 660, vy: Math.sin(a) * 660, dmg: base, life: 1.05, bounce: 2, hostile: false, rot: rand(TAU), vrot: rand(-10, 10), r: 8, z: 0, vz: 0, g: 0, seed: rand(10), pierce: rollFractionalCount((G.stats && G.stats.pierce) || 0), hit: [] });
+      spawnProj({ kind: 'waffle', x: p.x + Math.cos(a) * 22, y: p.y - 6 + Math.sin(a) * 22, vx: Math.cos(a) * 660 * sp, vy: Math.sin(a) * 660 * sp, dmg: base, life: 1.05, bounce: 2, hostile: false, rot: rand(TAU), vrot: rand(-10, 10), r: 8 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10), pierce: rollFractionalCount((G.stats && G.stats.pierce) || 0), hit: [] });
     }
     A.sfx('waffle');
     // muzzle steam from the last barrel's bearing
@@ -493,10 +509,11 @@ export const W = {
     A.sfx('tile');
     /* 3-tile spread base; Extra Round adds fractional tiles to the volley. */
     const n = 3 + rollFractionalCount((G.stats && G.stats.proj) || 0);
+    const sm = projSizeMul(G), sp = projSpeedMul(G);
     for (let i = 0; i < n; i++) {
       const a = p.aim + (i - (n - 1) / 2) * 0.19 + rand(-0.03, 0.03);
       const face = pick([0, 1, 2]);
-      spawnProj({ kind: 'mahjong', x: p.x + Math.cos(a) * 22, y: p.y - 6 + Math.sin(a) * 22, vx: Math.cos(a) * 820, vy: Math.sin(a) * 820, dmg: base, life: 1.7, bounce: 4, hostile: false, rot: a, vrot: rand(-16, 16), r: 9, z: 0, vz: 0, g: 0, seed: rand(10), face, pierce: rollFractionalCount((G.stats && G.stats.pierce) || 0), hit: [] });
+      spawnProj({ kind: 'mahjong', x: p.x + Math.cos(a) * 22, y: p.y - 6 + Math.sin(a) * 22, vx: Math.cos(a) * 820 * sp, vy: Math.sin(a) * 820 * sp, dmg: base, life: 1.7, bounce: 4, hostile: false, rot: a, vrot: rand(-16, 16), r: 9 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10), face, pierce: rollFractionalCount((G.stats && G.stats.pierce) || 0), hit: [] });
     }
     Particles.sparks(p.x + Math.cos(p.aim) * 26, p.y + Math.sin(p.aim) * 26, '#00e5ff', 4, 240);
     p.vx -= Math.cos(p.aim) * 60; p.vy -= Math.sin(p.aim) * 60;
@@ -506,12 +523,13 @@ export const W = {
     const p = G.player;
     /* Extra Round adds fractional boomerang slippers per volley. */
     const n = 1 + rollFractionalCount((G.stats && G.stats.proj) || 0);
+    const sm = projSizeMul(G), sp = projSpeedMul(G);
     for (let i = 0; i < n; i++) {
       const a = p.aim + (i - (n - 1) / 2) * 0.22 + rand(-0.05, 0.05);
       spawnProj({
         kind: 'slipper', x: p.x + Math.cos(a) * 20, y: p.y - 6 + Math.sin(a) * 20,
-        vx: Math.cos(a) * 780, vy: Math.sin(a) * 780, dmg: base,
-        life: 1.5, bounce: 0, hostile: false, rot: a, vrot: 14, r: 12,
+        vx: Math.cos(a) * 780 * sp, vy: Math.sin(a) * 780 * sp, dmg: base,
+        life: 1.5, bounce: 0, hostile: false, rot: a, vrot: 14, r: 12 * sm, sizeMul: sm,
         z: 0, vz: 0, g: 0, seed: rand(10), pierce: Infinity, hit: [], cleared: false,
       });
     }
@@ -595,12 +613,15 @@ export const W = {
     /* Shattered Bottle is a lob weapon: one thrown bottle per shot,
        plus one arc for each Projectile card. */
     const n = 1 + rollFractionalCount((G.stats && G.stats.proj) || 0);
+    const sm = projSizeMul(G), sp = projSpeedMul(G);
     for (let i = 0; i < n; i++) {
       const a = p.aim + (i - (n - 1) / 2) * 0.12 + rand(-0.025, 0.025);
       const range = 360 * aoeM(G);
+      /* High Velocity shortens the flight duration instead of stretching
+         the target — same range, hotter throw. */
       this.lob(G, p.x + Math.cos(a) * 18, p.y + Math.sin(a) * 18,
         p.x + Math.cos(a) * range, p.y + Math.sin(a) * range,
-        'bottle', 0.62, i, base);
+        'bottle', 0.62 / sp, i, base, sm);
     }
     Particles.sparks(p.x + Math.cos(p.aim) * 20, p.y + Math.sin(p.aim) * 20 - 4, '#7dffb8', 3, 200);
   },
@@ -691,7 +712,8 @@ export const W = {
       A.sfx('dash'); Particles.callout(p.x, p.y - 46, 'WHIZZ!', '#00e5ff');
     } else if (wpn === 1) {
       const tx = clamp(G.mouseWX, 40, 3560), ty = clamp(G.mouseWY, 40, 2660);
-      this.lob(G, p.x, p.y - 14, tx, ty, 'curry', 0.75, 0, this.skillDmg(G, 1, WEAPONS[1].r1));
+      // Curry Bomb — waffle-weapon lob: scales with the projectile family.
+      this.lob(G, p.x, p.y - 14, tx, ty, 'curry', 0.75 / projSpeedMul(G), 0, this.skillDmg(G, 1, WEAPONS[1].r1), projSizeMul(G));
       A.sfx('siumai');
     } else if (wpn === 2) {
       const vr = 545 * aoeM(G); // ★ bigger Ghost Vortex
@@ -703,18 +725,20 @@ export const W = {
       A.sfx('pong'); G.cam.addShake(14); G.cam.addPunch(0.09); G.hitstop = Math.max(G.hitstop, 0.035);
       Particles.callout(p.x, p.y - 46, 'POW!', '#ffc400');
       Particles.ring(p.x, p.y, '#00e5ff', 160, 9);
+      const sm = projSizeMul(G), sp = projSpeedMul(G);
       for (let i = 0; i < 10; i++) {
         const a = sa + Math.PI + rand(-1.1, 1.1);
-        spawnProj({ kind: 'shrap', x: p.x, y: p.y - 6, vx: Math.cos(a) * rand(300, 620), vy: Math.sin(a) * rand(300, 620), dmg: this.skillDmg(G, 3, WEAPONS[3].r1), life: 0.8, bounce: 1, hostile: false, rot: rand(TAU), vrot: rand(-18, 18), r: 7, z: 0, vz: 0, g: 0, seed: rand(10), face: randi(0, 2), pierce: rollFractionalCount(G.stats.pierce || 0), hit: [] });
+        spawnProj({ kind: 'shrap', x: p.x, y: p.y - 6, vx: Math.cos(a) * rand(300, 620) * sp, vy: Math.sin(a) * rand(300, 620) * sp, dmg: this.skillDmg(G, 3, WEAPONS[3].r1), life: 0.8, bounce: 1, hostile: false, rot: rand(TAU), vrot: rand(-18, 18), r: 7 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10), face: randi(0, 2), pierce: rollFractionalCount(G.stats.pierce || 0), hit: [] });
       }
     } else if (wpn === 4) { // Mom's Aim: 5 golden heat-seeking slippers
       const tops = G.enemies.filter(e => e.hp > 0).sort((a, b) => b.hp - a.hp).slice(0, 6);
       A.sfx('homingv');
       Particles.callout(p.x, p.y - 46, '妈妈指示!', '#ffd54a');
+      const sm = projSizeMul(G), sp = projSpeedMul(G);
       for (let i = 0; i < 5; i++) {
         const tgt = tops[i % Math.max(1, tops.length)] || null;
         const a = sa + (i - 2) * 0.22;
-        spawnProj({ kind: 'gold', x: p.x, y: p.y - 8, vx: Math.cos(a) * 620, vy: Math.sin(a) * 620, dmg: this.skillDmg(G, 4, WEAPONS[4].r1), life: 3.2, bounce: 0, hostile: false, rot: a, vrot: 12, r: 11, z: 0, vz: 0, g: 0, seed: rand(10), tgt, bounces: 3, hitCd: 0 });
+        spawnProj({ kind: 'gold', x: p.x, y: p.y - 8, vx: Math.cos(a) * 620 * sp, vy: Math.sin(a) * 620 * sp, dmg: this.skillDmg(G, 4, WEAPONS[4].r1), life: 3.2, bounce: 0, hostile: false, rot: a, vrot: 12, r: 11 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10), tgt, bounces: 3, hitCd: 0 });
       }
     } else if (wpn === 5) { // Chair-Toss Meteor
       const tx = clamp(G.mouseWX, 40, 3560), ty = clamp(G.mouseWY, 40, 2660);
@@ -739,13 +763,14 @@ export const W = {
       Particles.glass(p.x, p.y, 14);
       Particles.callout(p.x, p.y - 46, 'CRASH!', '#3ddc84');
       /* Nova shrapnel — six glass shards race the shockwave outward. */
+      const sm = projSizeMul(G), sp = projSpeedMul(G);
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * TAU + rand(-0.25, 0.25);
-        const sp = rand(320, 520);
+        const spd = rand(320, 520) * sp;
         spawnProj({
-          kind: 'shard', x: p.x, y: p.y - 8, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+          kind: 'shard', x: p.x, y: p.y - 8, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
           dmg: this.skillDmg(G, 7, WEAPONS[7].dmg) * 0.35, life: 0.8, bounce: 0, hostile: false,
-          rot: a, vrot: rand(-18, 18), r: 6, z: 0, vz: 0, g: 0, seed: rand(10),
+          rot: a, vrot: rand(-18, 18), r: 6 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10),
           crit: Math.random() < 0.25, pierce: 1, hit: [],
         });
       }
@@ -1032,9 +1057,10 @@ export const W = {
             pr.alive = false;
             A.sfx('cardpick');
             Particles.callout(pr.x, pr.y - 18, '十三么!', '#00e5ff');
+            const sm = projSizeMul(G), sp = projSpeedMul(G);
             for (let k = -1; k <= 1; k++) {
               const a = Math.atan2(pr.vy, pr.vx) + k * 0.5;
-              spawnProj({ kind: 'homing', weapon: 3, x: pr.x, y: pr.y, vx: Math.cos(a) * 480, vy: Math.sin(a) * 480, dmg: this.skillDmg(G, 3, 18 / WEAPONS[3].dmg), life: 1.6, bounce: 0, hostile: false, rot: a, vrot: 0, r: 7, z: 0, vz: 0, g: 0, seed: rand(10), pierce: rollFractionalCount(G.stats.pierce || 0), hit: [] });
+              spawnProj({ kind: 'homing', weapon: 3, x: pr.x, y: pr.y, vx: Math.cos(a) * 480 * sp, vy: Math.sin(a) * 480 * sp, dmg: this.skillDmg(G, 3, 18 / WEAPONS[3].dmg), life: 1.6, bounce: 0, hostile: false, rot: a, vrot: 0, r: 7 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10), pierce: rollFractionalCount(G.stats.pierce || 0), hit: [] });
             }
             continue;
           }
@@ -1155,13 +1181,14 @@ export const W = {
       /* Glass shrapnel — four piercing shards burst out of the break, so
          the shatter keeps biting after the initial boom (revives the
          dormant 'shard' projectile kind with authentic bottle geometry). */
+      const sm = projSizeMul(G), sp = projSpeedMul(G);
       for (let i = 0; i < 4; i++) {
         const a = (i / 4) * TAU + rand(-0.35, 0.35);
-        const sp = rand(260, 430);
+        const spd = rand(260, 430) * sp;
         spawnProj({
-          kind: 'shard', x: pr.x, y: pr.y - 8, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+          kind: 'shard', x: pr.x, y: pr.y - 8, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
           dmg: Math.max(4, pr.dmg * 0.5), life: 0.7, bounce: 0, hostile: false,
-          rot: a, vrot: rand(-16, 16), r: 6, z: 0, vz: 0, g: 0, seed: rand(10),
+          rot: a, vrot: rand(-16, 16), r: 6 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10),
           crit: Math.random() < 0.25, pierce: 1, hit: [],
         });
       }
@@ -1204,6 +1231,10 @@ export const W = {
       ctx.save();
       if (zz > 4) drawShadow(ctx, pr.x, pr.y + 4, pr.r * 0.9, 0.25);
       ctx.translate(pr.x, pr.y - zz);
+      /* ★ Visual-to-hitbox 1:1 sync — Heavy Caliber stamped pr.sizeMul at
+         spawn alongside pr.r, so the sprite scales exactly with the
+         collision radius. A bigger round is never a smaller target. */
+      if (pr.sizeMul && pr.sizeMul !== 1) ctx.scale(pr.sizeMul, pr.sizeMul);
       switch (pr.kind) {
         case 'waffle': {
           ctx.rotate(pr.rot);

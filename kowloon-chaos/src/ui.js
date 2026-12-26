@@ -49,8 +49,13 @@ export const UI = {
     el.kcS1dur = el.kcS1.querySelector('.kc-dur'); el.kcS2dur = el.kcS2.querySelector('.kc-dur');
     el.s1Name = $('#s1-name'); el.s2Name = $('#s2-name');
     el.levelup = $('#levelup'); el.cards = $('#cards');
+    el.refreshBtn = $('#btn-refresh');
     el.menu = $('#menu'); el.pause = $('#pause'); el.gameover = $('#gameover'); el.goStats = $('#go-stats');
     el.goBest = $('#go-best'); el.pauseStats = $('#pause-stats'); el.hint = $('#hint');
+    // New Weapon Acquired reveal overlay (red pocket celebration)
+    el.wpnReveal = $('#wpn-reveal'); el.wrCard = $('#wr-card');
+    el.wrIcon = $('#wr-icon'); el.wrName = $('#wr-name'); el.wrEn = $('#wr-en');
+    el.wrAil = $('#wr-ail'); el.wrSlot = $('#wr-slot'); el.wrSyn = $('#wr-syn');
     // left stats panel
     el.statsPanel = $('#stats-panel'); el.statsTab = $('#stats-tab');
     el.hudTop = $('#hud-top'); el.dock = $('#dock');
@@ -67,6 +72,10 @@ export const UI = {
 
     // belt slot clicks — slot index 0-3
     el.slots.forEach((s, i) => s.addEventListener('click', () => { if (i < G.belt.length && G.state === 'play') this.hooks.onSwap(i); }));
+    // draft reroll — spends one +1 Card Refresh charge
+    if (el.refreshBtn) el.refreshBtn.addEventListener('click', () => { if (this.hooks.onDraftRefresh) this.hooks.onDraftRefresh(); });
+    // weapon reveal — click anywhere dismisses the showcase early
+    if (el.wpnReveal) el.wpnReveal.addEventListener('click', () => { if (this.hooks.onRevealDismiss) this.hooks.onRevealDismiss(); });
     $('#btn-start').addEventListener('click', () => this.hooks.onStart());
     $('#btn-retry').addEventListener('click', () => this.hooks.onReturnToMenu());
     $('#btn-pause-restart').addEventListener('click', () => this.hooks.onReturnToMenu());
@@ -353,6 +362,8 @@ export const UI = {
       proj: sgnNum(s.proj),
       pierce: sgnNum(s.pierce),
       summon: sgnNum(s.summons),
+      psize: sgnPct(s.projSize || 0) + '%',
+      pspd: sgnPct(s.projSpeed || 0) + '%',
       xpg: sgnPct((s.xpGain || 1) - 1) + '%',
       drop: sgnPct((s.dropRate || 1) - 1) + '%',
       ailchance: sgnPct(s.ailmentChance || 0) + '%',
@@ -387,9 +398,52 @@ export const UI = {
       card.addEventListener('click', () => { A.sfx('cardpick'); cb(ch); });
       el.cards.appendChild(card);
     });
+    this.paintRefresh(G);
     el.levelup.classList.remove('hidden');
   },
   hideLevelUp() { this.el.levelup.classList.add('hidden'); },
+
+  /* "Refresh All (N)" — charge counter + disabled state. */
+  paintRefresh(G) {
+    const b = this.el.refreshBtn;
+    if (!b) return;
+    const n = G.cardRefreshes || 0;
+    b.innerHTML = '⟳ Refresh All <b>(' + n + ')</b>';
+    b.disabled = n <= 0;
+    b.classList.toggle('empty', n <= 0);
+  },
+
+  /* ---------------- New Weapon Acquired reveal ----------------
+     Full celebration card for a red-pocket weapon grant: spring-in card,
+     glowing rim, icon, Chinese/English names, ailment tag and the live
+     CFG.syn gear bonus. Click / Space / Enter dismisses (main.js). */
+  showWeaponReveal(G, idx) {
+    const el = this.el;
+    if (!el.wpnReveal) return;
+    const w = WEAPONS[idx];
+    el.wrName.textContent = w.name;
+    el.wrName.style.color = w.color;
+    el.wrEn.textContent = w.en;
+    el.wrAil.textContent = w.ailment
+      ? w.ailment.toUpperCase() + ' · ' + Math.round(w.baseAilmentChance * 100) + '% BASE'
+      : 'NO AILMENT';
+    el.wrSlot.textContent = 'BELT SLOT ' + G.belt.length + ' / 4';
+    el.wrSyn.textContent = 'GEAR BONUS · ' + ((CFG.syn[idx] && CFG.syn[idx].txt) || '—');
+    const c = el.wrIcon.getContext('2d');
+    c.clearRect(0, 0, 150, 150);
+    c.save();
+    c.shadowColor = w.color; c.shadowBlur = 22;
+    this.paintIcon(w.icon, c, 150);
+    c.restore();
+    el.wpnReveal.classList.remove('hidden');
+    // retrigger the spring-in + rim-glow animations on every grant
+    el.wrCard.style.animation = 'none';
+    void el.wrCard.offsetWidth;
+    el.wrCard.style.animation = '';
+  },
+  hideWeaponReveal() {
+    if (this.el.wpnReveal) this.el.wpnReveal.classList.add('hidden');
+  },
 
   showMenu(v) { this.el.menu.classList.toggle('hidden', !v); },
   showPause(G, v) {
@@ -1014,6 +1068,46 @@ export const UI = {
         ctx.beginPath(); ctx.moveTo(-20, 10); ctx.lineTo(16, -12); ctx.stroke();
         ctx.fillStyle = '#00e5ff';
         ctx.beginPath(); ctx.moveTo(22, -15); ctx.lineTo(8, -13); ctx.lineTo(17, -2); ctx.closePath(); ctx.fill();
+        break;
+      }
+      case 'psize': {
+        // oversized waffle disc with four outward scale arrows
+        ctx.fillStyle = '#f0a830';
+        ctx.beginPath(); ctx.arc(0, 0, 12, 0, TAU); ctx.fill(); ink(3);
+        ctx.fillStyle = '#c07a16';
+        for (const [dx, dy] of [[-4.6, -4.6], [0, -4.6], [4.6, -4.6], [-4.6, 0], [0, 0], [4.6, 0], [-4.6, 4.6], [0, 4.6], [4.6, 4.6]]) {
+          if (dx * dx + dy * dy > 74) continue;
+          ctx.beginPath(); ctx.arc(dx, dy, 1.7, 0, TAU); ctx.fill();
+        }
+        ctx.strokeStyle = '#ff2a85'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        for (let i = 0; i < 4; i++) {
+          const a = Math.PI / 4 + (i * Math.PI) / 2;
+          const cx = Math.cos(a), cy = Math.sin(a);
+          ctx.beginPath();
+          ctx.moveTo(cx * 14.5, cy * 14.5);
+          ctx.lineTo(cx * 21, cy * 21);
+          ctx.stroke();
+          // arrowhead
+          ctx.fillStyle = '#ff2a85';
+          ctx.beginPath();
+          ctx.moveTo(cx * 24.5, cy * 24.5);
+          ctx.lineTo(cx * 18 - cy * 3.4, cy * 18 + cx * 3.4);
+          ctx.lineTo(cx * 18 + cy * 3.4, cy * 18 - cx * 3.4);
+          ctx.closePath(); ctx.fill();
+        }
+        break;
+      }
+      case 'pspeed': {
+        // supersonic bolt with speed lines
+        ctx.strokeStyle = '#00e5ff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        for (const yy of [-10, 0, 10]) {
+          ctx.beginPath(); ctx.moveTo(-23, yy); ctx.lineTo(-9, yy); ctx.stroke();
+        }
+        ctx.fillStyle = '#ffd54a';
+        ctx.beginPath();
+        ctx.moveTo(23, 0); ctx.lineTo(-1, -11); ctx.lineTo(-1, -4); ctx.lineTo(-13, -4);
+        ctx.lineTo(-13, 4); ctx.lineTo(-1, 4); ctx.lineTo(-1, 11);
+        ctx.closePath(); ctx.fill(); ink(2.6);
         break;
       }
       case 'summon': {

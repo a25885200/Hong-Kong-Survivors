@@ -437,6 +437,13 @@ export function drawPickup(ctx, pk, t) {
       const hop = Math.abs(Math.sin(t * 5 + pk.seed)) * 6;
       drawShadow(ctx, 0, 16, 20, 0.35);
       ctx.translate(0, -hop);
+      // unmissable golden aura — the boss red pocket announces itself
+      const glow = 0.4 + 0.16 * Math.sin(t * 4 + pk.seed);
+      const rg = ctx.createRadialGradient(0, 0, 4, 0, 0, 40);
+      rg.addColorStop(0, `rgba(255,196,0,${glow})`);
+      rg.addColorStop(1, 'rgba(255,196,0,0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.arc(0, 0, 40, 0, TAU); ctx.fill();
       ctx.fillStyle = '#e01f30';
       ctx.beginPath(); ctx.roundRect(-22, -16, 44, 32, 7); ctx.fill();
       ctx.strokeStyle = INK; ctx.lineWidth = 3.4; ctx.stroke();
@@ -452,6 +459,52 @@ export function drawPickup(ctx, pk, t) {
       ctx.font = '700 10px Fredoka, "Microsoft JhengHei", sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText('利', 0, 2.5);
+      break;
+    }
+    case 'refresh': {
+      /* ★ Prismatic +1 Card Refresh badge — golden core, six-hue rotating
+         rim, orbiting sparkle. The rarest loot in the market. */
+      drawShadow(ctx, 0, 13 - bob, 10, 0.3);
+      const pul = 1 + Math.sin(t * 6 + pk.seed) * 0.07;
+      ctx.scale(pul, pul);
+      // soft golden aura
+      const rg = ctx.createRadialGradient(0, 0, 3, 0, 0, 26);
+      rg.addColorStop(0, 'rgba(255,213,74,0.5)');
+      rg.addColorStop(1, 'rgba(255,213,74,0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.arc(0, 0, 26, 0, TAU); ctx.fill();
+      // prismatic rim — six hue arcs spinning around the badge
+      ctx.save();
+      ctx.rotate(t * 1.9 + pk.seed);
+      const hues = ['#ff2a85', '#ffc400', '#00e676', '#00e5ff', '#b388ff', '#ff8a3c'];
+      ctx.lineWidth = 4.2; ctx.lineCap = 'round';
+      for (let i = 0; i < 6; i++) {
+        ctx.strokeStyle = hues[i];
+        ctx.beginPath(); ctx.arc(0, 0, 13.5, (i * TAU) / 6 + 0.14, ((i + 1) * TAU) / 6 - 0.14); ctx.stroke();
+      }
+      ctx.restore();
+      // golden core disc with ink rim
+      ctx.fillStyle = '#ffc400';
+      ctx.beginPath(); ctx.arc(0, 0, 10.5, 0, TAU); ctx.fill();
+      ctx.strokeStyle = INK; ctx.lineWidth = 2.6; ctx.stroke();
+      // circular refresh arrow glyph
+      ctx.strokeStyle = '#7a4d00'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(0, 0.5, 5.2, -0.5, Math.PI * 1.2); ctx.stroke();
+      ctx.fillStyle = '#7a4d00';
+      ctx.beginPath(); ctx.moveTo(6.6, -2.2); ctx.lineTo(2.4, -3.6); ctx.lineTo(5.6, -6.6); ctx.closePath(); ctx.fill();
+      // orbiting sparkle star
+      const sa = t * 3.4 + pk.seed;
+      ctx.save();
+      ctx.translate(Math.cos(sa) * 17, Math.sin(sa) * 17);
+      ctx.fillStyle = '#fff8dc';
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a2 = (i * Math.PI) / 4, r2 = i % 2 ? 1.4 : 3.4;
+        const x2 = Math.cos(a2) * r2, y2 = Math.sin(a2) * r2;
+        i ? ctx.lineTo(x2, y2) : ctx.moveTo(x2, y2);
+      }
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
       break;
     }
   }

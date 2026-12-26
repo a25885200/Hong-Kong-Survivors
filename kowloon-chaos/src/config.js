@@ -26,6 +26,7 @@ export const CFG = {
     xiaolongbaoRegen: 0.02, // max HP restored per second
     magnetRate: 0.016,   // base magnet drop chance (× dropRate)
     jadeRate: 0.06,      // bonus jade roll on normal kills (× dropRate)
+    refreshRate: 0.003,  // ★ extremely rare +1 Card Refresh badge (× dropRate)
     bunHeal: 30,         // pineapple-bun heal amount
     pickupCap: 320,      // hard cap on live pickups
     coinSfxCd: 0.07,     // coin sfx retrigger throttle (s)
@@ -69,12 +70,17 @@ export const CFG = {
     count: 4,                  // cards offered per draft
     rarW: [3, 2, 1.1],         // draw weight by rarity (STREET / DELUXE / LEGENDARY)
     jitter: [0.85, 1.15],      // per-card roll jitter — kills deterministic drafts
-    unlockJitter: [0.55, 1.6], // wider jitter for weapon-acquisition rolls
-    doubleUnlock: 0.35,        // chance a SECOND unlock card also appears
   },
 
   /* ---------------- stacking stat knobs ---------------- */
   aoe: { perStack: 0.096, meleeBase: 1.2 },
+  /* Projectile-family scaling — the two projectile cards stack these:
+     Heavy Caliber 巨型彈頭 (size: sprite AND hitbox grow together, 1:1)
+     High Velocity 超音速彈道 (travel velocity). weapons.js reads both
+     ONCE at spawn: size scales pr.r and stamps pr.sizeMul for the draw
+     pass so the visual never drifts from the collider. */
+  projSize: { perStack: 0.15 },
+  projSpeed: { perStack: 0.18 },
   /* Armor diminishing returns — every raw armor source feeds ONE pool
      (Newspaper Jacket 日報勞累 +perStack per stack, Folding Stool 摺凳
      gear bonus CFG.syn[5].armor) and the pool converts to EFFECTIVE
@@ -131,7 +137,7 @@ export const CFG = {
     spawnFloor: 0.25,       // fastest spawn interval (s)
     spawnPer: 95,           // seconds per extra enemy per tick
     bossEvery: 120,         // boss cadence (s)
-    bossHpStep: 1.5,         // HP step per prior boss encounter
+    bossHpStep: 3.5,         // HP step per prior boss encounter
     bossHpMult: 2.5,          // all boss HP multiplier
   },
 };
