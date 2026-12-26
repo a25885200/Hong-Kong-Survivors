@@ -104,7 +104,7 @@ export const CFG = {
     eliteChance: 0.1,      // base elite roll
     eliteHp: 2,           // elite HP multiplier
     eliteXp: 6,             // elite XP multiplier
-    hpBase: 0.60,           // ★ global HP scale — keeps late game fast, not spongy
+    hpBase: 1.0,           // ★ global HP scale — keeps late game fast, not spongy
     hpRampPerMin: 0.135,     // uncapped HP growth per minute survived (was 0.22)
     dmgBaseMult: 1.65,       // 2.5× enemy damage from the start
     dmgRampPerMin: 0.08,     // uncapped +10% damage multiplier per minute
@@ -114,7 +114,7 @@ export const CFG = {
     spawnFloor: 0.25,       // fastest spawn interval (s)
     spawnPer: 95,           // seconds per extra enemy per tick
     bossEvery: 120,         // boss cadence (s)
-    bossHpStep: 0.25,       // HP step per boss killed
+    bossHpStep: 1.5,         // HP step per prior boss encounter
     bossHpMult: 2.5,          // all boss HP multiplier
   },
 };

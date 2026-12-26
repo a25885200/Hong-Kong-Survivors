@@ -119,12 +119,13 @@ const SFX = {
     tone({ f: 1480, f2: 940, type: 'square', dur: 0.07, vol: 0.1, delay: 0.008 });
     noise({ f0: 3100, f1: 1500, dur: 0.09, vol: 0.08, q: 2.4, delay: 0.004 });
   },
-  /* Old ox cleaver — heavy butcher chop: wet low thud + dense meat slice +
-     a forged-steel ring off the spine. */
-  oxchop() {
-    tone({ f: 165, f2: 38, dur: 0.24, vol: 0.26 });
-    noise({ f0: 1500, f1: 230, dur: 0.17, vol: 0.2, q: 1.4 });
-    tone({ f: 2350, f2: 1450, type: 'square', dur: 0.08, vol: 0.06, delay: 0.012 });
+  /* Old ox cleaver — butcher whirl: air-screw whoosh rising through the
+     spin + a blade hum + a forged-steel ring off the spine as it commits. */
+  oxspin() {
+    noise({ f0: 420, f1: 1900, dur: 0.36, vol: 0.15, q: 0.9 });
+    noise({ ftype: 'lowpass', f0: 1500, f1: 240, dur: 0.32, vol: 0.2, q: 1.2, delay: 0.03 });
+    tone({ f: 210, f2: 520, type: 'sawtooth', dur: 0.32, vol: 0.05 });
+    tone({ f: 2350, f2: 1450, type: 'square', dur: 0.08, vol: 0.06, delay: 0.1 });
   },
   /* Feather duster — soft whip crack:airy noise snap + a low feather-body
      push + a high rustle flutter trailing the lash. */

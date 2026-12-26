@@ -53,12 +53,15 @@ export const UI = {
     el.goBest = $('#go-best'); el.pauseStats = $('#pause-stats'); el.hint = $('#hint');
     // left stats panel
     el.statsPanel = $('#stats-panel'); el.statsTab = $('#stats-tab');
+    el.hudTop = $('#hud-top'); el.dock = $('#dock');
+    this.G = G;
+    G.statsOpen = !el.statsPanel.classList.contains('collapsed');
     el.synBox = $('#sp-syn'); el.pipWrap = $('#shield-pips');
     el.spV = {};
     document.querySelectorAll('#stats-rows .sp-v').forEach(v => { el.spV[v.dataset.k] = v; });
     document.querySelectorAll('#stats-rows .sp-ic').forEach(cv => this.paintIcon(cv.dataset.ic, cv.getContext('2d'), 24));
     el.statsTab.addEventListener('click', () => this.toggleStats());
-    this.last = { lv: -1, hp: -1, sh: -1, hpMax: 0, time: '', kills: -1, wpn: -1, beltN: -1, boss: -1, s1p: -1, s2p: -1, s1r: null, s2r: null, q1: -1, q2: -1, d1: false, d2: false, pipN: -1, syn: '', hintFade: false, bossIntro: '', sp: {} };
+    this.last = { lv: -1, hp: -1, sh: -1, hpMax: 0, time: '', kills: -1, wpn: -1, beltN: -1, boss: -1, s1p: -1, s2p: -1, s1r: null, s2r: null, q1: -1, q2: -1, d1: false, d2: false, pipN: -1, syn: '', hintFade: false, bossIntro: '', sp: {}, edTop: 1, edBot: 1, edLeft: 1, edBoss: 1 };
 
     // belt slot clicks — slot index 0-3
     el.slots.forEach((s, i) => s.addEventListener('click', () => { if (i < G.belt.length && G.state === 'play') this.hooks.onSwap(i); }));
@@ -281,13 +284,39 @@ export const UI = {
     // hint strip fades away once the controls are muscle memory
     const wantFade = G.time > 26;
     if (wantFade !== L.hintFade) { L.hintFade = wantFade; el.hint.classList.toggle('faded', wantFade); }
+    // edge clearance — HUD clusters recede when the player crowds a screen edge
+    this.updateEdgeDim(G);
     // left stats panel
     this.updateStats(G);
+  },
+
+  /* Edge clearance: the HUD cluster nearest a screen edge fades back when the
+     player crowds it, so the hazard border and arena read through. Per-frame
+     lerp toward the target; DOM writes only on meaningful change. */
+  updateEdgeDim(G) {
+    const el = this.el, p = G.player, L = this.last;
+    if (!el.hudTop || !el.dock) return;
+    const cam = G.cam, zoom = cam.zoom || 1;
+    const psx = (p.x - cam.x - cam.shx - G.vw / 2) * zoom + G.vw / 2;
+    const psy = (p.y - cam.y - cam.shy - G.vh / 2) * zoom + G.vh / 2;
+    const near = (d, r) => { const u = clamp(1 - d / r, 0, 1); return u * u * (3 - 2 * u); };
+    const D = this.edgeDim || (this.edgeDim = { top: 1, bot: 1, left: 1 });
+    const tTop = 1 - 0.7 * near(psy, 240);
+    const tBot = 1 - 0.7 * near(G.vh - psy, 250);
+    const tLeft = 1 - 0.7 * near(psx, 240);
+    const k = 0.16;
+    D.top += (tTop - D.top) * k; D.bot += (tBot - D.bot) * k; D.left += (tLeft - D.left) * k;
+    const put = (node, v, key) => { if (Math.abs(v - L[key]) > 0.01) { L[key] = v; node.style.opacity = v.toFixed(2); } };
+    put(el.hudTop, D.top, 'edTop');
+    if (el.bossBar) put(el.bossBar, D.top, 'edBoss');
+    put(el.dock, D.bot, 'edBot');
+    if (el.statsPanel) put(el.statsPanel, D.left, 'edLeft');
   },
 
   toggleStats() {
     if (!this.el.statsPanel) return;
     this.el.statsPanel.classList.toggle('collapsed');
+    if (this.G) this.G.statsOpen = !this.el.statsPanel.classList.contains('collapsed');
     A.sfx('click');
   },
 

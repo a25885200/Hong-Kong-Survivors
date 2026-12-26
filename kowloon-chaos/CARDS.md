@@ -134,7 +134,7 @@ Unlock: **Level 18**. Gear bonus: +30 max HP, +15% critical damage, and +1 HP/s 
 | --- | --- | --- |
 | 老牛牛肉刀 (Old Ox Cleaver) | Legendary | Unlocks Old Ox Cleaver and activates its gear bonus |
 | Honed Old Ox (老牛開刃) | Deluxe | +24% Old Ox Cleaver damage |
-| Carnival Hands (牛肉刀手) | Street | Old Ox Cleaver chops 20% faster |
+| Carnival Hands (牛肉刀手) | Street | Old Ox Cleaver spins 20% faster |
 | 老牛牛肉刀 精進 (Skill Mastery) | Deluxe | Tactical skills cool down 16% faster |
 | 老牛牛肉刀 開刃 (Base Damage) | Deluxe | +8 base damage to primary attacks and skills |
 | 老牛牛肉刀 調校 (Skill Mult) | Deluxe | +20% active-skill damage multiplier |

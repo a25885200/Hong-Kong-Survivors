@@ -20,8 +20,8 @@
                ribbon trail, MTR step-in lunge
      stool   — unfold + overhead slam: legs fold on the raise, snap
                open on impact, dust + ink floor-cracks + screen shake
-     oxc     — heavy overhead butcher chop: raised blade hold, deep
-               single-arc drop, meat-juice splatter, hit-stop thud
+     oxc     — butcher whirl: raised blade hold, then a committed 1.5-turn
+              spin — ring smear + ghost blades, meat flung every direction
      duster  — feather whip snap: layered S-curve lash, fluttering
                plumage shed along the line, wind-streak crack tip
 
@@ -32,7 +32,7 @@
     FRAME-ACCURATE ACTIVE WINDOWS (see SHARED WEAPON TRANSFORMS)
     ------------------------------------------------------------
     Renderer AND collision read the same pose functions:
-      · SWEEP kinds (cleaver / ox chop) resolve the angular band the blade
+      · SWEEP kinds (cleaver / ox spin) resolve the angular band the blade
         crosses EACH active frame — damage lands on the frame the visible
         tube passes through a foe, once per foe per swing (f.hit set).
       · IMPACT kinds (stool / duster) resolve on the exact visual contact
@@ -206,7 +206,7 @@ export const W = {
         else if (wpn === 3) this._mahjongShot(G, def, this.pool(G, wpn));
         else if (wpn === 4) this._slipshot(G, def, this.pool(G, wpn));
         else if (wpn === 5) this._stoolSlam(G, this.pool(G, wpn));
-        else if (wpn === 6) this._oxChop(G, this.pool(G, wpn));
+        else if (wpn === 6) this._oxSpin(G, this.pool(G, wpn));
         else if (wpn === 7) this._bottleJab(G, this.pool(G, wpn));
         else if (wpn === 8) this._featherSnap(G, def, this.pool(G, wpn));
       }
@@ -283,7 +283,7 @@ export const W = {
      at the same normalized time, so what you see is what bites:
 
        _cleaverAng(f, k)  neon tube blade angle (wind-up drag → sweep)
-       _oxAng(f, k)       butcher cleaver angle (raised tremble → drop)
+      _oxSpinAng(f, k)   butcher cleaver spin angle (raised tremble → whirl)
        _stoolPose(f, t)   stool glyph pose in seconds (lift → slam),
                           `ground: true` exactly when the seat touches down
        _dusterExt(f, k)   whip extension in px (25% → full snap)
@@ -306,19 +306,18 @@ export const W = {
     return aStart - f.dir * 0.32 + (aEnd - aStart + f.dir * 0.32) * e;
   },
 
-  _oxAng(f, k) {
+  _oxSpinAng(f, k) {
     const ik = f.impact / f.life;
-    const aRaise = f.aim - f.dir * 1.45;
-    const aDrop = f.aim + f.dir * 0.8;
+    const aRaise = f.aim - f.dir * 1.45; // cocked-back rest
     if (k < ik) {
       // raised hold with a weighty tremble (visual-only jitter; hits are
       // phase-gated to k ≥ ik, so the tremble can never shift a hitbox)
       const u = k / ik;
       return aRaise - f.dir * 0.1 * u + Math.sin(f.t * 60) * 0.02 * f.dir;
     }
-    const u = clamp((k - ik) / 0.55, 0, 1);
-    const e = u * u; // accelerate into the chop
-    return aRaise + (aDrop - aRaise) * e;
+    const u = clamp((k - ik) / (1 - ik), 0, 1);
+    const e = u * u * (3 - 2 * u); // smoothstep — spin-up, full tilt, settle
+    return aRaise + f.dir * f.spin * e;
   },
 
   /* Stool pose in SECONDS (f.lift + f.slam === f.impact, so the pose is
@@ -363,7 +362,7 @@ export const W = {
   /* ---------------- primary-attack FX state machine ----------------
      One object per active melee animation. Two resolution modes:
 
-       SWEEP kinds (cleaver / ox chop) — the blade crosses space over the
+       SWEEP kinds (cleaver / ox spin) — the blade crosses space over the
        active window. Every frame, the resolver builds the angular band the
        blade swept THIS frame from the shared transform (angPrev → angNow),
        pads it by each foe's angular size (no tunneling on fast frames), and
@@ -550,20 +549,21 @@ export const W = {
     p.vx += Math.cos(p.aim) * 120; p.vy += Math.sin(p.aim) * 120;
   },
 
-  /* Old ox cleaver — heavy overhead butcher chop. SWEEP mode: raised
-     tremble (anticipation, no hits), then the committed drop resolves the
-     crossed band each frame. Radial band [0.12r, 0.82r] mirrors the butcher
-     glyph riding the 0.72r smear arc (blade ±11px). */
-  _oxChop(G, base) {
+  /* Old ox cleaver — committed butcher whirl. SWEEP mode: the raised blade
+     trembles (anticipation, no hits), then spins 1.5 full turns — the
+     resolver strikes each foe in the ring exactly once as the blade sweeps
+     past. Radial band [0.12r, 0.82r] mirrors the butcher glyph riding the
+     0.72r smear ring (blade ±11px). */
+  _oxSpin(G, base) {
     const p = G.player;
     const ao = primaryAoeM(G, 6);
     const dir = p.swingDir = -p.swingDir || 1;
     const r = 116 * ao;
     const f = {
-      kind: 'oxc', mode: 'sweep', t: 0, life: 0.3, impact: 0.13,
-      dir, aim: p.aim, sweep: 1.7, r, seed: rand(10), done: false,
+      kind: 'oxc', mode: 'sweep', t: 0, life: 0.42, impact: 0.12,
+      dir, aim: p.aim, spin: TAU * 1.5, r, seed: rand(10), done: false,
       rInner: r * 0.12, rOuter: r * 0.82,
-      angFn: W._oxAng, base, hit: new Set(),
+      angFn: W._oxSpinAng, base, hit: new Set(),
       onHit(gg, ff, e) {
         E.damageEnemy(gg, e, ff.base, { src: 'oxc', weapon: 6, ang: Math.atan2(gg.player.y - e.y, gg.player.x - e.x), kb: 0.7 });
         Particles.juice(e.x, e.y - 6, 3);
@@ -571,6 +571,12 @@ export const W = {
       },
     };
     G.primaryFx.push(f);
+    A.sfx('oxspin');
+    // dust kicked off the ring at the commit frame
+    for (let i = 0; i < 6; i++) {
+      const a = f.aim + (i / 6) * TAU;
+      Particles.dust(p.x + Math.cos(a) * r * 0.72, p.y - 6 + Math.sin(a) * r * 0.72, 1);
+    }
   },
 
   _bottleJab(G, base) {
@@ -1678,8 +1684,11 @@ export const W = {
     this._drawPrimaryFx(ctx, G, t);
     // ACTIVE weapon in hand — neon glow halo
     const spin = p.whirlT > 0 ? p.spin : 0;
-    const hx = p.x + Math.cos(p.aim + 0.9 - spin) * 17 + pose.dx;
-    const hy = p.y - 4 + Math.sin(p.aim + 0.9 - spin) * 10 + pose.dy;
+    // pose.ang: the hand rides an FX-driven bearing (ox spin orbit)
+    const ha = (pose.ang !== undefined ? pose.ang : p.aim + 0.9) - spin;
+    const ra = (pose.ang !== undefined ? pose.ang : p.aim) - spin;
+    const hx = p.x + Math.cos(ha) * 17 + pose.dx;
+    const hy = p.y - 4 + Math.sin(ha) * 10 + pose.dy;
     ctx.save();
     ctx.translate(hx, hy);
     const wcol = WEAPONS[p.wpn].color;
@@ -1690,7 +1699,7 @@ export const W = {
     ctx.restore();
     ctx.save();
     ctx.translate(hx, hy);
-    ctx.rotate(p.aim - spin + pose.rot);
+    ctx.rotate(ra + pose.rot);
     ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     this._wpnShape(ctx, p.wpn, t);
     ctx.restore();
@@ -1698,7 +1707,7 @@ export const W = {
 
   /* ---------------- hand pose from the live primary FX ---------------- */
   _handPose(G, p) {
-    let dx = 0, dy = 0, rot = 0;
+    let dx = 0, dy = 0, rot = 0, ang; // ang: FX-driven hand bearing (ox spin)
     for (const f of G.primaryFx) {
       const k = clamp(f.t / f.life, 0, 1);
       if (f.kind === 'cleaver') {
@@ -1713,17 +1722,18 @@ export const W = {
         if (k < wk) { const u = k / wk; dy = -26 * u; rot = -0.7 * f.dir * u; }
         else { const u = clamp((k - wk) / (1 - wk), 0, 1); const e = u * u; dy = -26 + 30 * e; rot = -0.7 * f.dir + 1.2 * f.dir * e; }
       } else if (f.kind === 'oxc') {
-        // deep raise, then a committed chop
+        // deep raise, then the hand rides the blade's orbit through the whirl
         const wk = f.impact / f.life;
-        if (k < wk) { const u = k / wk; dy = -18 * u; rot = -1.1 * f.dir * u; }
-        else { const u = clamp((k - wk) / (1 - wk), 0, 1); const e = u * u * u; dy = -18 + 22 * e; rot = -1.1 * f.dir + 1.7 * f.dir * e; }
+        ang = W._oxSpinAng(f, k); // SHARED transform — hand tracks the blade
+        const u = k < wk ? k / wk : 1 - Math.min(1, ((k - wk) / (1 - wk)) * 4);
+        dy = -18 * u; rot = -1.1 * f.dir * u;
       } else if (f.kind === 'duster') {
         // forward thrust with a snap recovery
         const e = 1 - Math.pow(1 - Math.min(1, k * 2.2), 3);
         dx = 10 * e * (1 - k * 0.5); rot = 0.28 * e * (1 - k);
       }
     }
-    return { dx, dy, rot };
+    return { dx, dy, rot, ang };
   },
 
   /* ---------------- bespoke primary FX rendering (dispatch by kind) ---- */
@@ -1827,44 +1837,61 @@ export const W = {
     ctx.restore(); ctx.globalAlpha = 1;
   },
 
-  /* Old ox cleaver — raised butcher blade, heavy single-arc drop with a
-     thick meat-cleaver smear wedge and a juice-splat landing. Blade angle
-     from the SHARED transform (W._oxAng) — same source as the resolver. */
+  /* Old ox cleaver — committed butcher whirl: orbit-ring guide, tapered
+     smear ring, ghost blades stacked behind the leading edge, and the
+     forged glyph riding the rim. Blade angle from the SHARED transform
+     (W._oxSpinAng) — same source as the resolver, so the ring IS the
+     hitbox. */
   _drawOxFx(ctx, G, f) {
     const p = G.player;
     const k = clamp(f.t / f.life, 0, 1);
     const ik = f.impact / f.life;
-    const ang = W._oxAng(f, k);
+    const ang = W._oxSpinAng(f, k);
+    const grow = Math.min(1, (k - ik) * 4 + 0.2); // trail charge
     ctx.save(); ctx.translate(p.x, p.y - 6);
-    // smear wedge — thick tapered trail from the raised arc to the blade
-    const segs = 8, span = 1.9;
+    // orbit ring guide — the path the blade rides
+    ctx.globalAlpha = k < ik ? 0.1 : 0.18;
+    ctx.strokeStyle = '#e53950'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(0, 0, f.r * 0.72, 0, TAU); ctx.stroke();
+    // smear ring — thick tapered trail stacking up behind the blade
+    const segs = 12, span = 2.4;
     for (let i = 0; i < segs; i++) {
       const u = i / segs;
-      const a = ang - f.dir * u * span * Math.min(1, (k - ik) * 4 + 0.2);
-      const b = ang - f.dir * Math.min(span, (i + 1.15) / segs * span) * Math.min(1, (k - ik) * 4 + 0.2);
+      const a = ang - f.dir * u * span * grow;
+      const b = ang - f.dir * Math.min(span, (i + 1.15) / segs * span) * grow;
       const fade = (1 - u) * (1 - u) * (k < ik ? 0.25 : 0.6);
       ctx.globalAlpha = fade;
       ctx.strokeStyle = i % 2 ? '#e53950' : '#ffffff';
-      ctx.lineWidth = 22 * (1 - u) + 4;
+      ctx.lineWidth = 20 * (1 - u) + 4;
       ctx.lineCap = 'round';
       ctx.beginPath(); ctx.arc(0, 0, f.r * 0.72, a, b, f.dir > 0); ctx.stroke();
     }
-    // butcher cleaver glyph at the leading edge
-    ctx.globalAlpha = k < ik ? 0.95 : Math.min(1, (1 - k) * 3 + 0.3);
-    ctx.rotate(ang);
-    ctx.translate(f.r * 0.72, 0);
-    // handle
-    ctx.fillStyle = '#8d5524';
-    ctx.beginPath(); ctx.roundRect(-16, -3, 12, 6, 3); ctx.fill();
-    ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
-    // forged blade with spine + edge highlights
-    ctx.fillStyle = '#dfe6ee';
-    ctx.beginPath(); ctx.roundRect(-4, -11, 22, 19, [2, 6, 6, 2]); ctx.fill();
-    ctx.strokeStyle = INK; ctx.lineWidth = 2.4; ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(-1, 6); ctx.lineTo(15, 6.5); ctx.stroke();
-    ctx.strokeStyle = 'rgba(120,130,150,0.6)'; ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.moveTo(-1, -8.5); ctx.lineTo(15, -8.5); ctx.stroke();
+    // the butcher cleaver glyph — ghosts first, then the leading edge
+    const blade = (a, alpha) => {
+      ctx.globalAlpha = alpha;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.translate(f.r * 0.72, 0);
+      // handle
+      ctx.fillStyle = '#8d5524';
+      ctx.beginPath(); ctx.roundRect(-16, -3, 12, 6, 3); ctx.fill();
+      ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
+      // forged blade with spine + edge highlights
+      ctx.fillStyle = '#dfe6ee';
+      ctx.beginPath(); ctx.roundRect(-4, -11, 22, 19, [2, 6, 6, 2]); ctx.fill();
+      ctx.strokeStyle = INK; ctx.lineWidth = 2.4; ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(-1, 6); ctx.lineTo(15, 6.5); ctx.stroke();
+      ctx.strokeStyle = 'rgba(120,130,150,0.6)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(-1, -8.5); ctx.lineTo(15, -8.5); ctx.stroke();
+      ctx.restore();
+    };
+    if (k >= ik) {
+      blade(ang - f.dir * 0.62 * grow, 0.14);
+      blade(ang - f.dir * 0.4 * grow, 0.22);
+      blade(ang - f.dir * 0.2 * grow, 0.34);
+    }
+    blade(ang, k < ik ? 0.95 : Math.min(1, (1 - k) * 3 + 0.3));
     ctx.restore(); ctx.globalAlpha = 1;
   },
 
@@ -1873,34 +1900,33 @@ export const W = {
   _drawDusterFx(ctx, G, f) {
     const p = G.player;
     const k = clamp(f.t / f.life, 0, 1);
-    const WL = f.WL;
     // snap out fast, hold, settle — extension from the SHARED transform
     // (W._dusterExt), the same reach the snap-frame line hit resolves at
     const ext = W._dusterExt(f, k);
     const sag = Math.sin(Math.min(1, k * 1.5) * Math.PI) * 44 * (1 - k * 0.55);
-    const tipX = WL * ext, tipY = sag * 0.35;
+    const tipX = ext, tipY = sag * 0.35;
     ctx.save(); ctx.translate(p.x, p.y - 6); ctx.rotate(f.aim);
     ctx.lineCap = 'round';
     // under-shadow stroke
     ctx.globalAlpha = (1 - k * 0.7) * 0.4;
     ctx.strokeStyle = 'rgba(20,14,34,0.9)'; ctx.lineWidth = 7;
     ctx.beginPath(); ctx.moveTo(12, 3);
-    ctx.quadraticCurveTo(WL * ext * 0.5, sag + 3, tipX, tipY + 3); ctx.stroke();
+    ctx.quadraticCurveTo(ext * 0.5, sag + 3, tipX, tipY + 3); ctx.stroke();
     // main plumage lash
     ctx.globalAlpha = 1 - k * 0.55;
     ctx.strokeStyle = '#ff8ac2'; ctx.lineWidth = 5;
     ctx.beginPath(); ctx.moveTo(12, 0);
-    ctx.quadraticCurveTo(WL * ext * 0.5, sag, tipX, tipY); ctx.stroke();
+    ctx.quadraticCurveTo(ext * 0.5, sag, tipX, tipY); ctx.stroke();
     // hot quill core
     ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(14, -1.5);
-    ctx.quadraticCurveTo(WL * ext * 0.5, sag - 2.5, tipX * 0.98, tipY - 1.5); ctx.stroke();
+    ctx.quadraticCurveTo(ext * 0.5, sag - 2.5, tipX * 0.98, tipY - 1.5); ctx.stroke();
     // second flutter curve trailing the main lash
     ctx.globalAlpha = (1 - k) * 0.55;
     ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 2.6;
     const fsag = sag * 1.5 + Math.sin(k * 14) * 6;
     ctx.beginPath(); ctx.moveTo(12, 2);
-    ctx.quadraticCurveTo(WL * ext * 0.42, fsag, tipX * 0.86, tipY + fsag * 0.3); ctx.stroke();
+    ctx.quadraticCurveTo(ext * 0.42, fsag, tipX * 0.86, tipY + fsag * 0.3); ctx.stroke();
     // wind streaks fanning off the crack tip
     ctx.globalAlpha = (1 - k) * 0.8;
     ctx.strokeStyle = '#fdf6e3'; ctx.lineWidth = 2;

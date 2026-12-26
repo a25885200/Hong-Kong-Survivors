@@ -40,11 +40,11 @@ const DEFS = {
   teslun:   { r: 34, hp: 96,  spd: [76, 88],   dmg: 16, xp: 5, kb: 120 },
   shirtman: { r: 17, hp: 62,  spd: [96, 118],  dmg: 9,  xp: 4, kb: 150 },
   boar:     { r: 24, hp: 145, spd: [76, 92],   dmg: 15, xp: 7, kb: 110, brute: true },
-  bossvan:  { r: 64, hp: 3400, spd: 170, dmg: 26, xp: 180, kb: 10, brute: true, boss: true },
-  bossdimsum: { r: 76, hp: 6900, spd: 55, dmg: 18, xp: 295, kb: 10, brute: true, boss: true },
-  bossho:   { r: 56, hp: 12300, spd: 92, dmg: 43, xp: 320, kb: 10, brute: true, boss: true },
-  bossnana: { r: 52, hp: 11100, spd: 96, dmg: 32, xp: 310, kb: 10, brute: true, boss: true },
-  bossjacky:{ r: 54, hp: 38400, spd: 128, dmg: 78, xp: 760, kb: 10, brute: true, boss: true },
+  bossvan:  { r: 64, hp: 2000, spd: 170, dmg: 26, xp: 180, kb: 10, brute: true, boss: true },
+  bossdimsum: { r: 76, hp: 2000, spd: 55, dmg: 18, xp: 295, kb: 10, brute: true, boss: true },
+  bossho:   { r: 56, hp: 1000, spd: 92, dmg: 43, xp: 320, kb: 10, brute: true, boss: true },
+  bossnana: { r: 52, hp: 1000, spd: 96, dmg: 32, xp: 310, kb: 10, brute: true, boss: true },
+  bossjacky:{ r: 54, hp: 2000, spd: 220, dmg: 78, xp: 760, kb: 10, brute: true, boss: true },
   jiangshi: { r: 15, hp: 70, spd: 150, dmg: 14, xp: 0, kb: 150 },
 };
 
@@ -313,7 +313,7 @@ export function damageEnemy(G, e, dmg, opt = {}) {
     if ((G.hitstopCd || 0) <= 0) { G.hitstopCd = 0.14; G.hitstop = Math.max(G.hitstop, 0.018); }
   }
   if (crit || e.boss) Particles.dnum(e.x + rand(-6, 6), e.y - e.r - 4, Math.round(d), crit ? '#ffd54a' : (opt.src === 'tal' ? '#ffe9a0' : '#fff'), crit);
-  if (crit) { A.sfx('crit'); if (opt.src !== 'bottle') G.cam.addShake(3); } else hitSfx('hit');
+  if (crit) { A.sfx('crit'); } else hitSfx('hit'); // crits ping + flash — only damage to the PLAYER shakes the camera
   if (opt.heavy) {
     if (opt.src !== 'bottle') G.cam.addPunch(0.05);
   }
@@ -755,7 +755,8 @@ function updateTeslun(G, e, dt, d) {
       break;
     }
     case 'run': {
-      // ACTIVE ram — 740 px/s linear sprint, skid + spark trail
+      // ACTIVE ram — slight steering keeps pressure on the player without erasing the dodge window.
+      e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 0.5 * dt;
       e.vx = Math.cos(e.aim) * 740; e.vy = Math.sin(e.aim) * 740;
       e.atkDbg = null;
       if (Math.random() < dt * 40) Particles.smoke(e.x - Math.cos(e.aim) * e.r, e.y + 20, 1);
@@ -1505,28 +1506,89 @@ export function drawBossOverlays(ctx, G, t) {
 }
 
 /* Screen-edge off-screen pointer — a chunky ink-outlined arrow pinned to
-   the viewport edge, pointing at every off-screen boss. Screen space. */
+   the viewport's safe rect (clears the top HUD, boss bar, dock, and stats
+   panel), each wearing a crown badge + distance cue, with tangent de-overlap
+   for duo fights and a gold "about to die" state. Screen space. */
 export function drawBossPointers(ctx, G, t) {
   const { vw, vh, cam } = G;
   const zoom = cam.zoom || 1;
-  const cx = cam.x + cam.shx, cy = cam.y + cam.shy;
-  const hw = vw / 2, hh = vh / 2, m = 48;
+  const hw = vw / 2, hh = vh / 2;
+  const cx = cam.x + cam.shx + hw, cy = cam.y + cam.shy + hh; // world point at screen centre
+  // safe rect — top clears hud-top + boss bar, bottom clears the dock; the
+  // left margin widens to 206 while the stats panel is open and the arrow
+  // would otherwise land inside its vertical band
+  const MR = 96, MT = 118, MB = 168;
+  const x1 = vw - MR, y0 = MT, y1 = vh - MB;
+  if (x1 <= 96 || y1 <= y0) return;
+  const bandTop = vh / 2 - 250, bandBot = vh / 2 + 250;
+  const panelOpen = G.statsOpen !== false;
+  const p = G.player;
+  const placed = [];
   for (const e of G.enemies) {
     if (!e.boss || e.hp <= 0) continue;
     const sx = (e.x - cx) * zoom + hw, sy = (e.y - cy) * zoom + hh;
-    if (sx >= m && sx <= vw - m && sy >= m && sy <= vh - m) continue; // on-screen
+    const lx = (panelOpen && sy > bandTop && sy < bandBot) ? 206 : 96;
+    if (sx >= lx && sx <= x1 && sy >= y0 && sy <= y1) continue; // on-screen
     const meta = BOSS_META[e.type] || {};
-    const px = clamp(sx, m, vw - m), py = clamp(sy, m, vh - m);
     const ang = Math.atan2(sy - hh, sx - hw);
-    const pul = 1 + 0.09 * Math.sin(t * 6.5 + e.seed);
+    // pin on the safe-rect border along the centre→boss ray
+    const dx = sx - hw, dy = sy - hh;
+    const tx = dx !== 0 ? ((dx > 0 ? x1 : lx) - hw) / dx : Infinity;
+    const ty = dy !== 0 ? ((dy > 0 ? y1 : y0) - hh) / dy : Infinity;
+    let k = Math.min(tx, ty);
+    let px = hw + dx * k, py = hh + dy * k;
+    // pin landed left, inside the stats-panel band? re-pin against the wide margin
+    if (panelOpen && lx === 96 && px <= lx + 0.5 && py > bandTop && py < bandBot) {
+      k = Math.min(dx !== 0 ? (206 - hw) / dx : Infinity, ty);
+      px = hw + dx * k; py = hh + dy * k;
+    }
+    // de-overlap: slide along the border tangent away from other arrows
+    for (let pass = 0; pass < 4; pass++) {
+      for (const q of placed) {
+        const ddx = px - q.x, ddy = py - q.y;
+        const d = Math.hypot(ddx, ddy);
+        if (d < 42 && d > 0.001) {
+          const push = (42 - d) * 0.6;
+          if (px <= lx + 0.5 || px >= x1 - 0.5) py = clamp(py + (ddy >= 0 ? push : -push), y0, y1);
+          else px = clamp(px + (ddx >= 0 ? push : -push), 96, x1);
+        }
+      }
+    }
+    placed.push({ x: px, y: py });
+    const dist = Math.hypot(e.x - p.x, e.y - p.y);
+    const low = e.hp / e.maxHp < 0.25; // about to die — gold + fast pulse
+    const pul = 1 + (low ? 0.12 : 0.08) * Math.sin(t * (low ? 11 : 6.5) + e.seed);
+    const ac = low ? '#ffc400' : (meta.col || '#ff1744');
     ctx.save();
     ctx.translate(px, py);
+    // crown badge + distance cue on the inward (tail) side
+    const bx = -Math.cos(ang) * 31, by = -Math.sin(ang) * 31;
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.beginPath(); ctx.arc(0, 0, 13.5, 0, TAU);
+    ctx.fillStyle = 'rgba(18,13,29,0.85)'; ctx.fill();
+    ctx.strokeStyle = ac; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.scale(0.5, 0.5);
+    ctx.beginPath();
+    ctx.moveTo(-13, 8); ctx.lineTo(-13, -3); ctx.lineTo(-6, 2.5); ctx.lineTo(0, -9);
+    ctx.lineTo(6, 2.5); ctx.lineTo(13, -3); ctx.lineTo(13, 8); ctx.closePath();
+    ctx.fillStyle = '#ffc400'; ctx.fill();
+    ctx.strokeStyle = INK; ctx.lineWidth = 3.6; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.restore();
+    ctx.font = '700 11px Fredoka, "Microsoft JhengHei", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = INK;
+    const dtxt = Math.max(1, Math.round(dist / 40)) + 'm';
+    ctx.strokeText(dtxt, bx, by + 16.5);
+    ctx.fillStyle = low ? '#ffc400' : '#fdf6e3';
+    ctx.fillText(dtxt, bx, by + 16.5);
+    // arrow head
     ctx.rotate(ang);
     ctx.scale(pul, pul);
     ctx.beginPath();
     ctx.moveTo(21, 0); ctx.lineTo(-12, -14); ctx.lineTo(-5, 0); ctx.lineTo(-12, 14);
     ctx.closePath();
-    ctx.fillStyle = meta.col || '#ff1744'; ctx.fill();
+    ctx.fillStyle = ac; ctx.fill();
     ctx.strokeStyle = INK; ctx.lineWidth = 3.5; ctx.lineJoin = 'round'; ctx.stroke();
     ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-1, -6.5); ctx.lineTo(-1, 6.5); ctx.closePath();
     ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fill();

@@ -49,7 +49,7 @@ function makePlayer() {
     launchPow: 1550, guill: false,
     sitT: 0, whirlT: 0, whirlAng: 0, spin: 0, spdBoostT: 0, frenzyT: 0, galeT: 0, galeAng: 0, bashCd: 0,
     frenzyMax: 4, // duration reference for the Fizz Overdrive HUD drain ring
-    swingDir: 1, // melee swing-direction alternation (cleaver / stool / ox chop)
+    swingDir: 1, // melee swing-direction alternation (cleaver / stool / ox spin)
     sq: makeSpring(), cloth: null, cursorAim: false,
     xp: 0, xpNext: xpNext(1), lv: 1,
   };
@@ -104,13 +104,13 @@ function hurtPlayer(dmg, fromEnemy = false) {
     A.sfx('clink');
     Particles.ring(p.x, p.y, '#00e5ff', 62, 5);
     Particles.callout(p.x, p.y - 42, 'CLINK!', '#00e5ff');
-    G.cam.addShake(4); G.cam.addPunch(0.03); G.hitstop = Math.max(G.hitstop, 0.02);
+    G.cam.addPunch(0.03); G.hitstop = Math.max(G.hitstop, 0.02); // shielded hit: clink + ring, no camera shake
     springKick(p.sq, -5, 5);
   } else {
     p.hp -= dmg;
     A.sfx('hurt');
     Particles.dnum(p.x, p.y - 34, Math.round(dmg), '#ff5c7a', true);
-    G.cam.addShake(7);
+    G.cam.addShake(7); // the one true camera shake — unshielded HP loss; crits and shield breaks stay VFX-only
     G.cam.addPunch(0.05);
     G.hitstop = Math.max(G.hitstop, 0.045); // hit-stop: the player FEELS the hit
     G.flashT = 0.38; G.flashCol = '#ff1744'; // red edge wash
@@ -386,7 +386,7 @@ const UNLOCK_CARDS = [
   { id: 'u3', icon: 'mahjong', name: WEAPONS[3].name, cn: WEAPONS[3].en, rarity: 2, desc: unlockDesc(3, 'ricocheting mahjong tile spread'), apply: unlockApply(3) },
   { id: 'u4', icon: 'slipper', name: WEAPONS[4].name, cn: WEAPONS[4].en, rarity: 2, desc: unlockDesc(4, 'boomerang slippers that slap crowds home'), apply: unlockApply(4) },
   { id: 'u5', icon: 'stool', name: WEAPONS[5].name, cn: WEAPONS[5].en, rarity: 2, desc: unlockDesc(5, 'heavy 270° stool arcs + sit-down fortress'), apply: unlockApply(5) },
-  { id: 'u6', icon: 'oxc', name: WEAPONS[6].name, cn: WEAPONS[6].en, rarity: 2, desc: unlockDesc(6, 'bleeding butcher chops + execute'), apply: unlockApply(6) },
+  { id: 'u6', icon: 'oxc', name: WEAPONS[6].name, cn: WEAPONS[6].en, rarity: 2, desc: unlockDesc(6, 'bleeding butcher spins + execute'), apply: unlockApply(6) },
   { id: 'u7', icon: 'bottle', name: WEAPONS[7].name, cn: WEAPONS[7].en, rarity: 2, desc: unlockDesc(7, 'glass splinter cone + fizz frenzy'), apply: unlockApply(7) },
   { id: 'u8', icon: 'duster', name: WEAPONS[8].name, cn: WEAPONS[8].en, rarity: 2, desc: unlockDesc(8, 'whip cracks, static charge + dust tornado'), apply: unlockApply(8) },
 ];
@@ -484,7 +484,7 @@ const UPGS = [
   { id: 'wd8', wpn: 8, icon: 'duster', name: 'Fluff Reload', cn: '雞毛補充', rarity: 1, desc: '雞毛掃 deals <b>+24%</b> damage — <i>stacks!</i>', apply: g => { g.wlv[8] *= 1.24; } },
   { id: 'wr4', wpn: 4, icon: 'clock', name: 'Slipper Toss', cn: '掟拖鞋', rarity: 0, desc: '奪命拖鞋 hurls <b>+20%</b> faster — <i>stacks!</i>', apply: g => { g.wrate[4] *= 1.2; } },
   { id: 'wr5', wpn: 5, icon: 'clock', name: 'Stall Rhythm', cn: '檔主手速', rarity: 0, desc: '摺凳 swings <b>+20%</b> faster — <i>stacks!</i>', apply: g => { g.wrate[5] *= 1.2; } },
-  { id: 'wr6', wpn: 6, icon: 'clock', name: 'Carnival Hands', cn: '牛肉刀手', rarity: 0, desc: '老牛牛肉刀 chops <b>+20%</b> faster — <i>stacks!</i>', apply: g => { g.wrate[6] *= 1.2; } },
+  { id: 'wr6', wpn: 6, icon: 'clock', name: 'Carnival Hands', cn: '牛肉刀手', rarity: 0, desc: '老牛牛肉刀 spins <b>+20%</b> faster — <i>stacks!</i>', apply: g => { g.wrate[6] *= 1.2; } },
   { id: 'wr7', wpn: 7, icon: 'clock', name: 'Shake & Bake', cn: '拉搖汽水', rarity: 0, desc: '爆樽 jabs <b>+20%</b> faster — <i>stacks!</i>', apply: g => { g.wrate[7] *= 1.2; } },
   { id: 'wr8', wpn: 8, icon: 'clock', name: 'Dust Twirl', cn: '掃骨spin', rarity: 0, desc: '雞毛掃 snaps <b>+20%</b> faster — <i>stacks!</i>', apply: g => { g.wrate[8] *= 1.2; } },
 ];
@@ -779,10 +779,13 @@ function draw(t) {
   ctx.fillStyle = G.vign;
   ctx.fillRect(0, 0, vw, vh);
 
-  // low-HP danger pulse — the screen itself tells you you're about to eat
-  if (G.state === 'play' && p.hp > 0 && p.hp / p.maxHp < 0.34) {
-    const sev = 1 - (p.hp / p.maxHp) / 0.34;
-    ctx.globalAlpha = (0.13 + 0.09 * Math.sin(t * 5.6)) * sev;
+  // low-HP danger pulse — crimson edge vignette under 30% HP; the heartbeat
+  // quickens and deepens as the bun counter empties. Centre stays clear.
+  if (G.state === 'play' && p.hp > 0 && p.hp / p.maxHp < 0.3) {
+    const sev = 1 - (p.hp / p.maxHp) / 0.3; // 0 at the threshold → 1 at 1 HP
+    const rate = 4.2 + 5.6 * sev;
+    const pulse = 0.5 + 0.5 * Math.sin(t * rate);
+    ctx.globalAlpha = sev * (0.17 + 0.13 * sev) * (0.5 + 0.5 * pulse);
     ctx.fillStyle = G.redVign;
     ctx.fillRect(0, 0, vw, vh);
     ctx.globalAlpha = 1;

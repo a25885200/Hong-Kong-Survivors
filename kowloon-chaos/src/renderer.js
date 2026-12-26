@@ -458,6 +458,53 @@ export function drawPickup(ctx, pk, t) {
   ctx.restore();
 }
 
+/* ---------- arena hazard border ---------- */
+let hazardCv = null, hazardPat = null;
+function buildHazard() {
+  const cv = document.createElement('canvas');
+  cv.width = 36; cv.height = 36;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#120d1d'; c.fillRect(0, 0, 36, 36);
+  c.strokeStyle = '#ffc400'; c.lineWidth = 9;
+  for (const o of [-36, 0, 36]) { c.beginPath(); c.moveTo(o - 6, 42); c.lineTo(o + 42, -6); c.stroke(); }
+  return cv;
+}
+/* Hazard tape along the arena edge — each edge fades in as the player closes
+   distance, marches with time, and only draws while its strip is on-screen. */
+function drawHazardEdges(ctx, G, camX, camY, vw, vh) {
+  const p = G.player;
+  if (!p) return;
+  if (!hazardCv) { hazardCv = buildHazard(); hazardPat = ctx.createPattern(hazardCv, 'repeat'); }
+  const AW = 3600, AH = 2700, S = 34, RANGE = 470;
+  const march = (G.time * 26) % 36;
+  const fade = d => { const u = clamp(1 - d / RANGE, 0, 1); return u * u * (3 - 2 * u); };
+  const edges = [
+    { d: p.x, x: 0, y: camY - 40, w: S, h: vh + 80, vert: true },
+    { d: AW - p.x, x: AW - S, y: camY - 40, w: S, h: vh + 80, vert: true },
+    { d: p.y, x: camX - 40, y: 0, w: vw + 80, h: S, vert: false },
+    { d: AH - p.y, x: camX - 40, y: AH - S, w: vw + 80, h: S, vert: false },
+  ];
+  for (const e of edges) {
+    const f = fade(e.d);
+    if (f <= 0.015) continue;
+    if (e.x + e.w < camX - 8 || e.x > camX + vw + 8 || e.y + e.h < camY - 8 || e.y > camY + vh + 8) continue;
+    ctx.save();
+    ctx.globalAlpha = f * 0.92;
+    ctx.translate(e.vert ? 0 : march, e.vert ? march : 0);
+    ctx.fillStyle = hazardPat;
+    ctx.fillRect(e.x, e.y, e.w, e.h);
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = f;
+    ctx.strokeStyle = '#ffc400'; ctx.lineWidth = 3;
+    ctx.beginPath();
+    if (e.vert) { const lx = e.x < AW / 2 ? e.x + S : e.x; ctx.moveTo(lx, e.y); ctx.lineTo(lx, e.y + e.h); }
+    else { const ly = e.y < AH / 2 ? e.y + S : e.y; ctx.moveTo(e.x, ly); ctx.lineTo(e.x + e.w, ly); }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 /* ---------- ground ---------- */
 export const R = {
   initGround() { buildGround(); },
@@ -473,6 +520,8 @@ export const R = {
     ctx.strokeRect(-7, -7, 3600 + 14, 2700 + 14);
     ctx.strokeStyle = '#ffc400'; ctx.lineWidth = 4;
     ctx.strokeRect(0, 0, 3600, 2700);
+    // proximity hazard tape — lights up as the player nears an arena edge
+    drawHazardEdges(ctx, G, camX, camY, vw, vh);
   },
   drawProps, drawProp, drawShadow, drawPickup, drawPlayer, drawCloth, makeCloth, updateCloth, genProps,
 };

@@ -4,17 +4,17 @@ This catalog describes the enemies, elite variants, summoned Jiangshi, and miles
 
 ## Global Rules
 
-- Live enemies are capped at 800.
+- Ordinary enemy spawns are rejected once the live enemy count exceeds 800; boss spawns bypass this check.
 - Enemies spawn around the outside of the visible arena.
-- Normal enemy HP uses: `base HP × 0.65 × (1 + minutes × 0.08)`.
-- Contact damage uses: `base damage × 3 × (1 + minutes × 0.03)`.
+- Normal enemy HP uses: `definition HP × 0.60 × (1 + minutes × 0.135)`. Elites receive an additional 2× HP multiplier.
+- Enemy damage to the player uses: `definition damage × 1.65 × (1 + minutes × 0.08)`, before player defenses and any attack-specific modifier.
 - Enemy speed increases gradually to a 30% maximum at 10 minutes.
 - The spawn interval starts at 1 second, shrinks by 0.0016 seconds per survival second, and has a 0.25-second floor.
 - Each spawn tick starts with 1 enemy and gains 1 additional enemy every 95 survival seconds.
 - Elite enemies have a 10% base chance, 1.32× radius, 2× HP, and 6× XP.
 - Elites replace the first coin drop with a jade pickup and display an HP bar while damaged.
-- Milestone bosses appear every 120 seconds.
-- Each boss spawn adds 25% to the boss HP multiplier per completed boss rotation count.
+- Boss encounters are scheduled every 120 seconds and wait for the current encounter to end.
+- Boss HP uses `definition HP × 0.60 × (1 + minutes × 0.135) × 2.5 × (1 + 1.5 × prior boss encounters)`.
 
 ## Spawn Roster
 
@@ -29,7 +29,7 @@ This catalog describes the enemies, elite variants, summoned Jiangshi, and miles
 | 3:10 | 野豬 Boar |
 | 3:30 | Bamboo Scaffold |
 
-Before 0:50, Lantern and Cooker weights are 3:1. From 0:50 onward, Lantern and Cooker weights become 2:1 and 2, respectively. Later entries receive staggered weights that increase as the run continues.
+Lantern and Cooker weights are 3 and 1 before 0:50, then 2 each. Other spawn weights are: Golem 1.2, then 1.6 after 2:10; Spirit 1, then 1.2 after 3:30; Scaffold 1; Gangster 1.1, then 1.5 after 2:20; Teslun 0.8, then 1.2 after 2:50; Shirt-Swinging Man 0.9, then 1.3 after 3:40; and Boar 0.85, then 1.25 after 4:20.
 
 ## Normal Enemies
 
@@ -110,7 +110,7 @@ Neon Spirits maintain medium range:
 1. Approach when farther than 460 units.
 2. Retreat when closer than 320 units.
 3. Strafe in one direction at medium range.
-4. Telegraph a tracked pink beam for 1.05 seconds.
+4. Telegraph a pink beam for 1.3 seconds, tracking the player more loosely during the windup.
 5. Fire a beam lasting 0.34 seconds.
 6. Recover briefly, then repeat.
 
@@ -126,7 +126,7 @@ Neon Spirits maintain medium range:
 - XP: 3
 - Knockback: 160
 
-The gangster closes to 96 units, locks its aim, and swings a butterfly knife through a 1.7-radian arc at close range.
+The gangster closes to 96 units, tracks the player during its windup, then commits to a butterfly-knife slash through a 1.7-radian arc.
 
 - Telegraph: 0.5 seconds
 - Active slash: 0.24 seconds
@@ -140,12 +140,12 @@ The gangster closes to 96 units, locks its aim, and swings a butterfly knife thr
 - Role: Electric sedan charger
 - Radius: 34
 - Base HP: 96
-- Base speed: 92–104
+- Base speed: 76–88
 - Base contact damage: 16
 - XP: 5
 - Knockback: 120
 
-Teslun performs a lane-telegraphed ram at 740 units per second.
+Teslun gradually turns toward the player while moving. It performs a lane-telegraphed ram at 740 units per second, steering slightly toward the player during the charge.
 
 - Starts charging within 720 units.
 - Telegraph: 0.85 seconds
@@ -187,9 +187,9 @@ At medium range, it fires three saliva droplets in a fan:
 - Chinese name: 野豬
 - Role: Heavy charge attacker
 - Radius: 24
-- Base HP: 135
-- Base speed: 72–90
-- Base contact damage: 14
+- Base HP: 145
+- Base speed: 76–92
+- Base contact damage: 15
 - XP: 7
 - Knockback: 110
 - Classification: Brute
@@ -257,10 +257,10 @@ Highlight colors come from the shared `BOSS_META` identity table: 紅VAN霸王 #
 
 - Boss key: `bossvan`
 - Radius: 64
-- Base HP: 2400
+- Definition HP: 4400
 - Base speed: 170
 - Base contact damage: 26
-- XP: 80
+- XP: 180
 - Knockback: 10
 - Classification: Brute
 
@@ -268,19 +268,19 @@ The van uses four phases:
 
 - **Drive:** Rushes the player at normal speed and emits smoke.
 - **Charge telegraph:** Stops for 0.75 seconds and tracks the player's direction.
-- **Run:** Moves in a fixed direction at 640 units per second.
-- **Recovery:** Slows after hitting a wall or arena boundary.
+- **Run:** Moves in its committed direction at 640 units per second for up to 2.1 seconds.
+- **Recovery:** Slows for 0.9 seconds after the run ends.
 
-Below 50% HP, charge timing shortens and wall recovery releases four Lanterns.
+Below 50% HP, charge intervals shorten. When a run ends, it releases four Lanterns.
 
 ### 點心皇 — King of Dim Sum
 
 - Boss key: `bossdimsum`
 - Radius: 76
-- Base HP: 2900
+- Definition HP: 10900
 - Base speed: 55
 - Base contact damage: 18
-- XP: 95
+- XP: 295
 - Knockback: 10
 - Classification: Brute
 
@@ -296,8 +296,8 @@ Projectiles target random offsets around the player.
 
 - Boss key: `duo`
 - Spawn: Two linked bosses positioned about 104 units to each side of the spawn point
-- Encounter base HP: 2300 for Happy伯 + 2100 for Tuen Mun Nana
-- Encounter XP: 120 for Happy伯 + 110 for Tuen Mun Nana
+- Definition HP: 32300 for Happy伯 + 21100 for Tuen Mun Nana
+- XP: 320 for Happy伯 + 310 for Tuen Mun Nana
 - Knockback: 10 each
 - Classification: Brute
 
@@ -305,10 +305,9 @@ The HUD aggregates both boss HP bars. When one member dies, the remaining boss b
 
 #### Happy伯
 
-- Radius: 34
-- Radius: 56 (design 34, scale ×1.65)
+- Radius: 56 (design radius 34, scale ×1.65)
 - Base speed: 92
-- Base contact damage: 20
+- Base contact damage: 43
 - Role: Breakdance melee boss
 
 Happy伯 chooses among three move patterns:
@@ -320,36 +319,35 @@ Happy伯 chooses among three move patterns:
 #### 屯門娜娜
 
 - Chinese name: 屯門娜娜
-- Radius: 30
-- Radius: 52 (design 30, scale ×1.73)
+- Radius: 52 (design radius 30, scale ×1.73)
 - Base speed: 96
-- Base contact damage: 16
+- Base contact damage: 32
+- XP: 310
 - Role: Mid-range singer boss
 
 Nana keeps about 300 units from the player and alternates between:
 
 - **Wave:** Expanding heart/sonic rings that strike once when the wavefront crosses the player. Normal mode uses one ring; below 50% HP, it uses three staggered rings.
-- **Spotlight Beam:** Tracks for 0.8 seconds, then fires a 560-unit neon beam lasting 0.34 seconds. Below 50% HP, a second reversed beam is added.
+- **Spotlight Beam:** Tracks for 0.8 seconds, then fires a 560-design-unit neon beam (scaled with Nana) lasting 0.34 seconds. Below 50% HP, a second reversed beam is added.
 
 On its first phase transition, Nana bursts a heart ring and summons four Lanterns.
 
 ### Jackie Chan — Master of Kung Fu
 
 - Boss key: `bossjacky`
-- Radius: 30
-- Radius: 54 (design 30, scale ×1.80)
-- Base HP: 3400
+- Radius: 54 (design radius 30, scale ×1.80)
+- Definition HP: 138400
 - Base speed: 128
-- Base contact damage: 20
-- XP: 160
+- Base contact damage: 78
+- XP: 760
 - Knockback: 10
 - Classification: Brute
 
 Jackie stalks and strafes, then chooses attacks based on range and HP:
 
-- **Flurry:** 5 punches at 122-unit cone range, with 0.16-second spacing. Below 50% HP, uses 8 punches.
-- **Flying Kick:** Locks a 112-unit target ring, leaps along a parabolic arc, and resolves a landing burst at the touchdown point. Below 50% HP, it targets and launches twice.
-- **Prop Toss:** Throws three stool projectiles in a fan at 430 units per second. Each projectile has 0.62 seconds of life and has hostile landing behavior.
+- **Flurry:** 5 punches at a 122-design-unit cone range, with 0.16-second spacing. Below 50% HP, uses 8 punches.
+- **Flying Kick:** Tracks a 112-design-unit target ring until the final 0.25 seconds, leaps along a parabolic arc, and resolves a landing burst at the touchdown point. Below 50% HP, it targets and launches twice.
+- **Prop Toss:** Throws three stool projectiles in a fan at 430 × boss scale units per second. Each projectile deals 12 damage, has 0.62 seconds of flight, and creates a hostile landing impact.
 - **Backflip:** Retreats at 330 units per second for 0.55 seconds. It can chain into a flurry with 40% probability when close.
 
 Below 50% HP, Jackie uses faster recovery and many of the moves have phase-two variants.
