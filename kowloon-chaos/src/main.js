@@ -735,6 +735,9 @@ function draw(t) {
   R.drawProps(ctx, G, t);
   W.drawFx(ctx, G, t);                 // vortex, cages, wall, stove, orbit
 
+  // boss ground threat rings — floor paint under every boss body
+  E.drawBossGroundRings(ctx, G, t);
+
   // y-sorted entity pass
   const bounds = getViewBounds(G, 128);
   ents.length = 0;
@@ -763,6 +766,9 @@ function draw(t) {
   for (const en of ents) { en.o = null; entPool.push(en); } // hand wrappers back to the pool
   ents.length = 0;
 
+  // boss overhead crowns + floating HP bars — above every body
+  E.drawBossOverlays(ctx, G, t);
+
   E.drawBeams(ctx, G, t);
   W.drawProjectiles(ctx, G);
   Particles.draw(ctx, G, 1);           // air particles, dnums, callouts
@@ -788,6 +794,9 @@ function draw(t) {
     ctx.fillRect(0, 0, vw, vh);
     ctx.globalAlpha = 1;
   }
+
+  // off-screen boss pointer — screen-edge arrows track every boss
+  if (G.state === 'play') E.drawBossPointers(ctx, G, t);
 
   // cartoon crosshair at the cursor (skills are cursor-aimed)
   if (G.state === 'play') drawCrosshair(input.mouse.x, input.mouse.y, t);

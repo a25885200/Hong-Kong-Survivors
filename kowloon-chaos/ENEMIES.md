@@ -238,6 +238,21 @@ Bosses appear every 120 seconds in this repeating order:
 
 Only one boss encounter is considered active at a time. Each completed boss cycle adds 25% to the encounter HP multiplier.
 
+### Scaled sprint bosses
+
+Happy伯, 屯門娜娜 and Jackie Chan are drawn in design units multiplied by a per-entity scale (`e.bs`) stored at spawn: Happy伯 ×1.65 (radius 34 → 56), 屯門娜娜 ×1.73 (radius 30 → 52), Jackie Chan ×1.80 (radius 30 → 54). Body art, ground telegraphs and every attack radius listed below are multiplied by the SAME factor, so the rendered silhouette and the collision footprint stay 1:1 at any scale. Duo spawn spacing widens to ±104 units to match.
+
+### Unified boss highlight
+
+Every `boss`-flagged entity automatically receives:
+
+- **Ground threat ring** — a pulsing layered aura on the floor pass under the boss, matched to the exact collision footprint: soft color wash, ink-backed accent ring, radar pulse sweep, counter-rotating inner dash ring and orbiting diamond markers.
+- **Silhouette rim** — a crisp ink-backed rim stroke hugging the hurtbox (with a slow travelling rim-light sheen) so the boss pops out of dense waves.
+- **Overhead emblem + HP bar** — a gold crown badge with an accent gem plus a floating HP bar, painted above every entity (crowns ride leap height).
+- **Off-screen pointer** — a screen-edge directional arrow whenever a boss leaves the viewport.
+
+Highlight colors come from the shared `BOSS_META` identity table: 紅VAN霸王 #ff1744, 点心皇 #ffc400, the duo #ff2a85, Jackie Chan #00e5ff.
+
 ### 紅VAN霸王 — Turbo Red Minibus
 
 - Boss key: `bossvan`
@@ -280,7 +295,7 @@ Projectiles target random offsets around the player.
 ### Happy伯 & 屯門娜娜 — Plaza Dance Duo
 
 - Boss key: `duo`
-- Spawn: Two linked bosses positioned about 80 units apart
+- Spawn: Two linked bosses positioned about 104 units to each side of the spawn point
 - Encounter base HP: 2300 for Happy伯 + 2100 for Tuen Mun Nana
 - Encounter XP: 120 for Happy伯 + 110 for Tuen Mun Nana
 - Knockback: 10 each
@@ -291,6 +306,7 @@ The HUD aggregates both boss HP bars. When one member dies, the remaining boss b
 #### Happy伯
 
 - Radius: 34
+- Radius: 56 (design 34, scale ×1.65)
 - Base speed: 92
 - Base contact damage: 20
 - Role: Breakdance melee boss
@@ -305,6 +321,7 @@ Happy伯 chooses among three move patterns:
 
 - Chinese name: 屯門娜娜
 - Radius: 30
+- Radius: 52 (design 30, scale ×1.73)
 - Base speed: 96
 - Base contact damage: 16
 - Role: Mid-range singer boss
@@ -320,6 +337,7 @@ On its first phase transition, Nana bursts a heart ring and summons four Lantern
 
 - Boss key: `bossjacky`
 - Radius: 30
+- Radius: 54 (design 30, scale ×1.80)
 - Base HP: 3400
 - Base speed: 128
 - Base contact damage: 20

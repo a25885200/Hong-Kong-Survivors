@@ -6,10 +6,15 @@
    Bosses: 紅VAN霸王 · 点心皇 · Happy伯&屯門娜娜 dance duo · 成龍-style
    太極拳 action master. Every telegraphed attack resolves damage from
    the SAME phase/angle transform its renderer draws from (see the
-   per-type updateX functions), and publishes `e.atkDbg` descriptors
-   the F3 debug overlay draws — visual-to-hitbox sync is verifiable.
-   ============================================================ */
-import { TAU, clamp, lerp, rand, randi, pick, dist, dist2, angDiff, rollFractionalCount, Pool } from './engine.js';
+    per-type updateX functions), and publishes `e.atkDbg` descriptors
+    the F3 debug overlay draws — visual-to-hitbox sync is verifiable.
+    The scaled sprint bosses (bossho / bossnana / bossjacky) draw their
+    body art in design units and multiply by e.bs, so visuals, telegraphs
+    and hitboxes share ONE scale source. Every `boss` entity also runs
+    the unified highlight system: ground threat ring, silhouette rim,
+    overhead crown + HP bar, and a screen-edge off-screen pointer.
+    ============================================================ */
+import { TAU, clamp, lerp, rand, randi, pick, dist, dist2, angDiff, rollFractionalCount, Pool, getViewBounds, inView } from './engine.js';
 import { CFG } from './config.js';
 import { Particles } from './particles.js';
 import W from './weapons.js';
@@ -32,15 +37,35 @@ const DEFS = {
   spirit:   { r: 26, hp: 78,  spd: [66, 80],   dmg: 12, xp: 6, kb: 140 },
   /* --- sprint roster: telegraph → active → recovery state machines --- */
   gangster: { r: 18, hp: 54,  spd: [108, 128], dmg: 8,  xp: 3, kb: 160 },
-  teslun:   { r: 34, hp: 96,  spd: [92, 104],  dmg: 16, xp: 5, kb: 120 },
+  teslun:   { r: 34, hp: 96,  spd: [76, 88],   dmg: 16, xp: 5, kb: 120 },
   shirtman: { r: 17, hp: 62,  spd: [96, 118],  dmg: 9,  xp: 4, kb: 150 },
-  boar:     { r: 24, hp: 135, spd: [72, 90],   dmg: 14, xp: 7, kb: 110, brute: true },
-  bossvan:  { r: 64, hp: 3400, spd: 170, dmg: 26, xp: 80, kb: 10, brute: true, boss: true },
-  bossdimsum: { r: 76, hp: 5900, spd: 55, dmg: 18, xp: 95, kb: 10, brute: true, boss: true },
-  bossho:   { r: 34, hp: 3300, spd: 92, dmg: 20, xp: 120, kb: 10, brute: true, boss: true },
-  bossnana: { r: 30, hp: 3100, spd: 96, dmg: 16, xp: 110, kb: 10, brute: true, boss: true },
-  bossjacky:{ r: 30, hp: 8400, spd: 128, dmg: 20, xp: 160, kb: 10, brute: true, boss: true },
+  boar:     { r: 24, hp: 145, spd: [76, 92],   dmg: 15, xp: 7, kb: 110, brute: true },
+  bossvan:  { r: 64, hp: 3400, spd: 170, dmg: 26, xp: 180, kb: 10, brute: true, boss: true },
+  bossdimsum: { r: 76, hp: 6900, spd: 55, dmg: 18, xp: 295, kb: 10, brute: true, boss: true },
+  bossho:   { r: 56, hp: 12300, spd: 92, dmg: 43, xp: 320, kb: 10, brute: true, boss: true },
+  bossnana: { r: 52, hp: 11100, spd: 96, dmg: 32, xp: 310, kb: 10, brute: true, boss: true },
+  bossjacky:{ r: 54, hp: 38400, spd: 128, dmg: 78, xp: 760, kb: 10, brute: true, boss: true },
   jiangshi: { r: 15, hp: 70, spd: 150, dmg: 14, xp: 0, kb: 150 },
+};
+
+/* ---------------- boss scale & identity ----------------
+   BOSS_DESIGN_R — the design-time collision radii the sprint bosses'
+   body art was drawn against. spawnEnemy stores e.bs = r / designR, and
+   drawHo / drawNana / drawJacky multiply their body, telegraph and leg
+   geometry by e.bs while every hit radius in updateHo / updateNana /
+   updateJacky scales by the SAME factor — one source of truth keeps
+   visuals and colliders in 1:1 parity at any boss scale.
+   BOSS_META — identity table (banner names, highlight colors) shared by
+   the wave director, the HUD boss bar, and the boss highlight system. */
+const BOSS_DESIGN_R = { bossho: 34, bossnana: 30, bossjacky: 30 };
+
+export const BOSS_META = {
+  bossvan:    { name: '紅VAN霸王', en: 'TURBO RED MINIBUS', col: '#ff1744', rgb: '255,23,68' },
+  bossdimsum: { name: '點心皇', en: 'KING OF DIM SUM', col: '#ffc400', rgb: '255,196,0' },
+  bossho:     { name: 'Happy伯', en: 'PLAZA DANCE DUO', col: '#ff2a85', rgb: '255,42,133' },
+  bossnana:   { name: '屯門娜娜', en: 'PLAZA DANCE DUO', col: '#ff2a85', rgb: '255,42,133' },
+  bossjacky:  { name: 'Jackie Chan', en: 'MASTER OF KUNG FU', col: '#00e5ff', rgb: '0,229,255' },
+  duo:        { name: 'Happy伯 & 屯門娜娜', en: 'PLAZA DANCE DUO', col: '#ff2a85', rgb: '255,42,133' },
 };
 
 /* ---------------- spawning ---------------- */
@@ -63,6 +88,9 @@ export function spawnEnemy(G, type, x, y, opts = {}) {
     armorBreak: false, elite: !!elite, seed: rand(100),
     phase: 'move', phT: 0, aim: 0, charge: null, hopT: rand(TAU),
     atkCd: rand(0.6, 1.4), tickT: 0, sweepHit: false, atkDbg: null,
+    /* boss visual scale — 1 for every non-scaled entity; the sprint
+       bosses render their design-unit art through this multiplier. */
+    bs: BOSS_DESIGN_R[type] ? d.r / BOSS_DESIGN_R[type] : 1,
   };
   e.maxHp = e.hp;
   G.enemies.push(e);
@@ -118,19 +146,15 @@ export function updateDirector(G, dt) {
     const pos = ringPos(G);
     const hpMul = 1 + dir.bossCount * EN.bossHpStep;
     dir.bossCount++; dir.nextBoss += EN.bossEvery;
-    const META = {
-      bossvan: ['紅VAN霸王', 'TURBO RED MINIBUS', '#ff1744'],
-      bossdimsum: ['點心皇', 'KING OF DIM SUM', '#ffc400'],
-      duo: ['Happy伯 & 屯門娜娜', 'PLAZA DANCE DUO', '#ff2a85'],
-      bossjacky: ['Jackie Chan', 'MASTER OF KUNG FU', '#00e5ff'],
-    };
     if (kind === 'duo') {
-      const ho = spawnEnemy(G, 'bossho', pos.x - 80, pos.y, { hpMul });
-      const na = spawnEnemy(G, 'bossnana', pos.x + 80, pos.y, { hpMul });
+      const dm = BOSS_META.duo;
+      // wider duo spacing - the scaled-up bodies must not spawn overlapped
+      const ho = spawnEnemy(G, 'bossho', pos.x - 104, pos.y, { hpMul });
+      const na = spawnEnemy(G, 'bossnana', pos.x + 104, pos.y, { hpMul });
       if (ho && na) {
         G.boss = ho;
         G.bossDuo = { a: ho, b: na };
-        G.bossIntro = { cn: META.duo[0], en: META.duo[1], col: META.duo[2] };
+        G.bossIntro = { cn: dm.name, en: dm.en, col: dm.col };
         G.bossIntroT = 3.2;
         bossIntroFx(G, ho); bossIntroFx(G, na);
         A.sfx('bossroar');
@@ -140,8 +164,9 @@ export function updateDirector(G, dt) {
     }
     const e = spawnEnemy(G, kind, pos.x, pos.y, { hpMul });
     if (e) {
+      const m = BOSS_META[kind];
       G.boss = e;
-      G.bossIntro = { cn: META[kind][0], en: META[kind][1], col: META[kind][2] };
+      G.bossIntro = { cn: m.name, en: m.en, col: m.col };
       G.bossIntroT = 3.2;
       bossIntroFx(G, e);
     }
@@ -174,12 +199,9 @@ export function bossBarInfo(G) {
       : m.a.hp > 0 ? 'Happy伯 · FINAL ACT' : '屯門娜娜 · FINAL ACT';
     return { key: 'duo', name, frac: hp / (m.a.maxHp + m.b.maxHp) };
   }
-  const meta = {
-    bossvan: '紅VAN霸王 · TURBO RED MINIBUS',
-    bossdimsum: '点心皇 · KING OF DIM SUM',
-    bossjacky: 'Jackie Chan · MASTER OF KUNG FU',
-  };
-  return { key: b.type, name: meta[b.type] || b.type, frac: b.hp / b.maxHp };
+
+  const bm = BOSS_META[b.type];
+  return { key: b.type, name: bm ? bm.name + ' · ' + bm.en : b.type, frac: b.hp / b.maxHp };
 }
 
 /* ---------------- damage ---------------- */
@@ -456,9 +478,12 @@ export function update(G, dt) {
     const kd = Math.exp(-7 * dt); e.kx *= kd; e.ky *= kd;
     if (e.stunT > 0) { e.stunT -= dt; } else {
       const d = dist(e.x, e.y, p.x, p.y) || 1;
-      e.facing = e.fearT > 0
+      const targetFacing = e.fearT > 0
         ? Math.atan2(e.y - p.y, e.x - p.x)
         : Math.atan2(p.y - e.y, p.x - e.x);
+      e.facing = e.type === 'teslun' && e.phase === 'move'
+        ? e.facing + angDiff(e.facing, targetFacing) * Math.min(1, 2 * dt)
+        : targetFacing;
       const _sp = e.spd; // daze & slow speed multipliers
       e.spd *= (e.dazeT > 0 ? 0.7 : 1) * (e.slowT > 0 ? 0.55 : 1);
       switch (e.type) {
@@ -554,10 +579,10 @@ function updateSpirit(G, e, dt, d) {
       const s = e.facing + Math.PI / 2 * (e.seed > 50 ? 1 : -1);
       e.vx = Math.cos(s) * e.spd * 0.55; e.vy = Math.sin(s) * e.spd * 0.55;
     }
-    if (e.phT <= 0 && d < 700) { e.phase = 'tele'; e.phT = 1.05; e.aim = e.facing; }
+    if (e.phT <= 0 && d < 700) { e.phase = 'tele'; e.phT = 1.3; e.aim = e.facing; }
   } else if (e.phase === 'tele') {
     e.vx *= 0.9; e.vy *= 0.9;
-    e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 4 * dt;
+    e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 1.4 * dt;
     if (e.phT <= 0) {
       e.phase = 'fire'; e.phT = 0.4;
       G.ebeams.push({ x: e.x, y: e.y - 10, ang: e.aim, t: 0.34, hit: false });
@@ -895,6 +920,7 @@ function updateBoar(G, e, dt, d) {
    Phase 2 (<50% HP): tighter cycles, faster flare, chained dashes. */
 function updateHo(G, e, dt, d) {
   const p = G.player;
+  const s = e.bs; // boss scale — every hit radius below scales with the body
   e.phT -= dt; e.tickT -= dt;
   e.hopT += dt * 6;
   const ph2 = e.hp < e.maxHp * 0.5;
@@ -915,7 +941,7 @@ function updateHo(G, e, dt, d) {
     case 'flareTele': {
       // crouch + foot sparkle ring paints the flare radius
       e.vx *= 0.8; e.vy *= 0.8;
-      e.atkDbg = { kind: 'ring', x: e.x, y: e.y, r: 88 };
+      e.atkDbg = { kind: 'ring', x: e.x, y: e.y, r: 88 * s };
       if (e.phT <= 0) { e.phase = 'flare'; e.phT = ph2 ? 2.2 : 1.7; e.tickT = 0; e.spinAng = e.spinAng || rand(TAU); A.sfx('breakspin'); }
       break;
     }
@@ -924,29 +950,29 @@ function updateHo(G, e, dt, d) {
       e.spinAng += dt * 13;
       e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 1.6 * dt;
       e.vx = Math.cos(e.aim) * 135; e.vy = Math.sin(e.aim) * 135;
-      e.atkDbg = { kind: 'ring', x: e.x, y: e.y, r: 88 };
+      e.atkDbg = { kind: 'ring', x: e.x, y: e.y, r: 88 * s };
       if (e.tickT <= 0) {
         e.tickT = ph2 ? 0.38 : 0.46;
-        if (dist(e.x, e.y, p.x, p.y) < 88 + p.r && p.dashT <= 0 && p.iframe <= 0) G.hurt(e.dmg * 0.8, true);
+        if (dist(e.x, e.y, p.x, p.y) < 88 * s + p.r && p.dashT <= 0 && p.iframe <= 0) G.hurt(e.dmg * 0.8, true);
       }
-      if (Math.random() < dt * 24) Particles.sparks(e.x + Math.cos(e.spinAng) * 80, e.y + Math.sin(e.spinAng) * 56, '#ffd54a', 1, 180);
+      if (Math.random() < dt * 24) Particles.sparks(e.x + Math.cos(e.spinAng) * 80 * s, e.y + Math.sin(e.spinAng) * 56 * s, '#ffd54a', 1, 180);
       if (e.phT <= 0) { e.phase = 'rec'; e.phT = 0.6; e.atkDbg = null; }
       break;
     }
     case 'sweepTele': {
       // leg extends, ground circle paints the sweep radius
       e.vx *= 0.8; e.vy *= 0.8;
-      e.atkDbg = { kind: 'ring', x: e.x, y: e.y, r: 122 };
+      e.atkDbg = { kind: 'ring', x: e.x, y: e.y, r: 122 * s };
       if (e.phT <= 0) { e.phase = 'sweep'; e.phT = 0.62; e.sweepA = e.aim; e.sweepHit = false; A.sfx('whoosh'); }
       break;
     }
     case 'sweep': {
       // ACTIVE — the drawn leg angle IS the hitbox: one hit per crossing
       e.sweepA += dt * (TAU / 0.55) * (ph2 ? 1.8 : 1);
-      e.atkDbg = { kind: 'sweep', x: e.x, y: e.y, r: 122, ang: e.sweepA };
+      e.atkDbg = { kind: 'sweep', x: e.x, y: e.y, r: 122 * s, ang: e.sweepA };
       const pa = Math.atan2(p.y - e.y, p.x - e.x);
       const pd = dist(e.x, e.y, p.x, p.y);
-      if (!e.sweepHit && pd < 122 + p.r) {
+      if (!e.sweepHit && pd < 122 * s + p.r) {
         const aw = Math.asin(Math.min(1, p.r / Math.max(pd, 1)));
         if (Math.abs(angDiff(e.sweepA, pa)) < 0.34 + aw) {
           e.sweepHit = true;
@@ -962,7 +988,7 @@ function updateHo(G, e, dt, d) {
       // frozen dance pose + spotlight cone tracking the player
       e.vx *= 0.75; e.vy *= 0.75;
       e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 3 * dt;
-      e.atkDbg = { kind: 'lane', x: e.x, y: e.y, ang: e.aim, len: 420, w: 46 };
+      e.atkDbg = { kind: 'lane', x: e.x, y: e.y, ang: e.aim, len: 420 * s, w: 46 * s };
       if (e.phT <= 0) { e.phase = 'dash'; e.phT = 0.62; e.dashN = 0; A.sfx('dash'); }
       break;
     }
@@ -1000,6 +1026,7 @@ function updateHo(G, e, dt, d) {
    Phase transition: heart-ring burst + a lantern swarmers call. */
 function updateNana(G, e, dt, d) {
   const p = G.player;
+  const s = e.bs; // boss scale — wave, beam and telegraph geometry scales with the body
   e.phT -= dt;
   e.hopT += dt * 5;
   const ph2 = e.hp < e.maxHp * 0.5;
@@ -1017,7 +1044,7 @@ function updateNana(G, e, dt, d) {
       const sway = Math.sin(G.time * 3 + e.seed) * 0.5;
       e.vx = (Math.cos(e.facing) * dir + Math.cos(e.facing + Math.PI / 2) * sway) * e.spd;
       e.vy = (Math.sin(e.facing) * dir + Math.sin(e.facing + Math.PI / 2) * sway) * e.spd;
-      if (Math.random() < dt * 2.4) Particles.paper(e.x + rand(-24, 24), e.y - 44, 1); // drifting music notes
+      if (Math.random() < dt * 2.4) Particles.paper(e.x + rand(-24, 24), e.y - 44 * s, 1); // drifting music notes
       if (e.phT <= 0 && d < 680) {
         e.phase = Math.random() < 0.55 ? 'waveTele' : 'spotTele';
         e.phT = e.phase === 'waveTele' ? 0.7 : 0.8;
@@ -1029,12 +1056,12 @@ function updateNana(G, e, dt, d) {
       // mic raised — contracting heart ring paints the wave origin
       e.vx *= 0.8; e.vy *= 0.8;
       e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 3 * dt;
-      e.atkDbg = { kind: 'ring', x: e.x, y: e.y, r: 270 * (0.4 + 0.6 * clamp(e.phT / 0.7, 0, 1)) };
+      e.atkDbg = { kind: 'ring', x: e.x, y: e.y, r: 270 * s * (0.4 + 0.6 * clamp(e.phT / 0.7, 0, 1)) };
       if (e.phT <= 0) {
         e.phase = 'wave'; e.phT = 0.55 + (ph2 ? 2 : 1) * 0.18;
         e.rings = [];
         const n = ph2 ? 3 : 1;
-        for (let i = 0; i < n; i++) e.rings.push({ r: -i * 60, hit: false });
+        for (let i = 0; i < n; i++) e.rings.push({ r: -i * 60 * s, hit: false });
         e.atkDbg = null;
         A.sfx('sonich');
       }
@@ -1047,10 +1074,10 @@ function updateNana(G, e, dt, d) {
       const pd = dist(e.x, e.y, p.x, p.y);
       let live = false;
       for (const ring of e.rings) {
-        ring.r += dt * 560;
-        if (ring.r > 300) continue;
+        ring.r += dt * 560 * s;
+        if (ring.r > 300 * s) continue;
         live = true;
-        if (!ring.hit && ring.r > 0 && pd < ring.r + p.r && pd > ring.r - 30 - p.r) {
+        if (!ring.hit && ring.r > 0 && pd < ring.r + p.r && pd > ring.r - 30 * s - p.r) {
           ring.hit = true;
           G.hurt(e.dmg, true);
         }
@@ -1063,12 +1090,13 @@ function updateNana(G, e, dt, d) {
       // spotlight cone tracks the player — the beam fires along e.aim
       e.vx *= 0.8; e.vy *= 0.8;
       e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 2.6 * dt;
-      e.atkDbg = { kind: 'lane', x: e.x, y: e.y - 26, ang: e.aim, len: 560, w: 20 };
+      e.atkDbg = { kind: 'lane', x: e.x, y: e.y - 26 * s, ang: e.aim, len: 560 * s, w: 20 * s };
       if (e.phT <= 0) {
         e.phase = 'rec'; e.phT = 0.55; e.atkDbg = null;
         A.sfx('spotl');
-        G.ebeams.push({ x: e.x + Math.cos(e.aim) * 14, y: e.y - 26 + Math.sin(e.aim) * 8, ang: e.aim, t: 0.34, hit: false });
-        if (ph2) G.ebeams.push({ x: e.x + Math.cos(e.aim + Math.PI) * 14, y: e.y - 26 + Math.sin(e.aim + Math.PI) * 8, ang: e.aim + Math.PI, t: 0.34, hit: false });
+        // beam origin rides the scaled mic hand; the spotlight reach scales with her stage
+        G.ebeams.push({ x: e.x + Math.cos(e.aim) * 14 * s, y: e.y - 26 * s + Math.sin(e.aim) * 8 * s, ang: e.aim, t: 0.34, hit: false, len: 560 * s });
+        if (ph2) G.ebeams.push({ x: e.x + Math.cos(e.aim + Math.PI) * 14 * s, y: e.y - 26 * s + Math.sin(e.aim + Math.PI) * 8 * s, ang: e.aim + Math.PI, t: 0.34, hit: false, len: 560 * s });
       }
       break;
     }
@@ -1089,6 +1117,7 @@ function updateNana(G, e, dt, d) {
               back into a flurry (read the posture, not a loop) */
 function updateJacky(G, e, dt, d) {
   const p = G.player;
+  const s = e.bs; // boss scale — cone, target ring and leap geometry scale with the body
   e.phT -= dt;
   e.hopT += dt * 7;
   const ph2 = e.hp < e.maxHp * 0.5;
@@ -1117,7 +1146,7 @@ function updateJacky(G, e, dt, d) {
       // stance sinks, fists glow — cone telegraph paints the punch lane
       e.vx *= 0.75; e.vy *= 0.75;
       e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 4 * dt;
-      e.atkDbg = { kind: 'cone', x: e.x, y: e.y, ang: e.aim, r: 122, hw: 0.42 };
+      e.atkDbg = { kind: 'cone', x: e.x, y: e.y, ang: e.aim, r: 122 * s, hw: 0.42 };
       if (e.phT <= 0) {
         e.phase = 'flurry'; e.punchN = 0; e.punchT = 0;
         e.phT = (ph2 ? 8 : 5) * 0.16 + 0.12;
@@ -1133,16 +1162,16 @@ function updateJacky(G, e, dt, d) {
       if (e.punchT <= 0 && e.punchN < n) {
         e.punchT = 0.16; e.punchN++;
         e.punchSide = -e.punchSide || 1;
-        e.x += Math.cos(e.aim) * 26; e.y += Math.sin(e.aim) * 26;
-        e.atkDbg = { kind: 'cone', x: e.x, y: e.y, ang: e.aim, r: 122, hw: 0.42 };
+        e.x += Math.cos(e.aim) * 26 * s; e.y += Math.sin(e.aim) * 26 * s;
+        e.atkDbg = { kind: 'cone', x: e.x, y: e.y, ang: e.aim, r: 122 * s, hw: 0.42 };
         const dx = p.x - e.x, dy = p.y - e.y;
         const dd = Math.hypot(dx, dy);
-        if (dd < 122 + p.r && Math.abs(angDiff(e.aim, Math.atan2(dy, dx))) < 0.42 + Math.asin(Math.min(1, p.r / Math.max(dd, 1)))) {
+        if (dd < 122 * s + p.r && Math.abs(angDiff(e.aim, Math.atan2(dy, dx))) < 0.42 + Math.asin(Math.min(1, p.r / Math.max(dd, 1)))) {
           G.hurt(e.dmg * 0.7, true);
           p.vx += Math.cos(e.aim) * 150; p.vy += Math.sin(e.aim) * 150;
         }
         A.sfx('kfpunch');
-        Particles.sparks(e.x + Math.cos(e.aim) * 74 + Math.cos(e.aim + Math.PI / 2) * e.punchSide * 10, e.y + Math.sin(e.aim) * 74, '#ffe9a0', 3, 220);
+        Particles.sparks(e.x + Math.cos(e.aim) * 74 * s + Math.cos(e.aim + Math.PI / 2) * e.punchSide * 10 * s, e.y + Math.sin(e.aim) * 74 * s, '#ffe9a0', 3, 220);
       }
       if (e.punchN >= n && e.phT <= 0) { e.phase = 'rec'; e.phT = ph2 ? 0.4 : 0.6; e.atkDbg = null; }
       break;
@@ -1151,7 +1180,7 @@ function updateJacky(G, e, dt, d) {
       // target ring tracks the player, then locks in the final 0.25s
       e.vx *= 0.8; e.vy *= 0.8;
       if (e.phT > 0.25) { e.tx = p.x; e.ty = p.y; }
-      e.atkDbg = { kind: 'target', x: e.tx ?? p.x, y: e.ty ?? p.y, r: 112 };
+      e.atkDbg = { kind: 'target', x: e.tx ?? p.x, y: e.ty ?? p.y, r: 112 * s };
       if (e.phT <= 0) {
         e.phase = 'flykick'; e.phT = 0.6;
         e.kx0 = e.x; e.ky0 = e.y; e.kickN = 1; e.z = 0;
@@ -1163,17 +1192,17 @@ function updateJacky(G, e, dt, d) {
       // ACTIVE leap — parabolic arc to the locked target; the landing
       // frame resolves the burst circle at the EXACT drawn touchdown
       const k = 1 - e.phT / 0.6;
-      e.z = Math.sin(k * Math.PI) * 70;
+      e.z = Math.sin(k * Math.PI) * 70 * s;
       e.x = lerp(e.kx0, e.tx, k); e.y = lerp(e.ky0, e.ty, k);
-      e.atkDbg = { kind: 'fly', x: e.x, y: e.y, z: e.z, r: 112 };
+      e.atkDbg = { kind: 'fly', x: e.x, y: e.y, z: e.z, r: 112 * s };
       if (e.phT <= 0) {
         e.z = 0; e.atkDbg = null;
         A.sfx('stoolslam'); G.cam.addShake(11); G.cam.addPunch(0.06);
         Particles.dust(e.tx, e.ty, 8);
         Particles.crack(e.tx, e.ty, rand(10), 60);
-        Particles.ring(e.tx, e.ty, '#ffc400', 112, 9);
+        Particles.ring(e.tx, e.ty, '#ffc400', 112 * s, 9);
         const dd = dist(p.x, p.y, e.tx, e.ty);
-        if (dd < 112 + p.r && p.dashT <= 0 && p.iframe <= 0) {
+        if (dd < 112 * s + p.r && p.dashT <= 0 && p.iframe <= 0) {
           G.hurt(e.dmg, true);
           const a = Math.atan2(p.y - e.ty, p.x - e.tx);
           p.vx += Math.cos(a) * 620; p.vy += Math.sin(a) * 620;
@@ -1200,8 +1229,8 @@ function updateJacky(G, e, dt, d) {
       if (e.propN < 3 && e.phT <= 0.3 - e.propN * 0.08) {
         const a = e.aim + (e.propN - 1) * 0.22;
         W.spawnProj({
-          kind: 'prop', x: e.x, y: e.y - 24,
-          vx: Math.cos(a) * 430, vy: Math.sin(a) * 430,
+          kind: 'prop', x: e.x, y: e.y - 24 * s,
+          vx: Math.cos(a) * 430 * s, vy: Math.sin(a) * 430 * s,
           dmg: 12, life: 0.62, bounce: 0, hostile: true,
           rot: rand(TAU), vrot: 14, r: 12, z: 0, vz: 480, g: 1250, seed: rand(10),
         });
@@ -1214,7 +1243,7 @@ function updateJacky(G, e, dt, d) {
     case 'flip': {
       // ACTIVE evade — backflip away from the player; 40% chains a flurry
       e.vx = Math.cos(e.aim + Math.PI) * 330; e.vy = Math.sin(e.aim + Math.PI) * 330;
-      e.z = Math.sin((1 - e.phT / 0.55) * Math.PI) * 46;
+      e.z = Math.sin((1 - e.phT / 0.55) * Math.PI) * 46 * s;
       e.flipRot += dt * 11;
       if (Math.random() < dt * 14) Particles.smoke(e.x, e.y + 10, 1);
       if (e.phT <= 0) {
@@ -1241,7 +1270,7 @@ export function updateBeams(G, dt) {
       // point-segment distance to beam line
       const dx = Math.cos(b.ang), dy = Math.sin(b.ang);
       const rx = p.x - b.x, ry = p.y - b.y;
-      const proj = clamp(rx * dx + ry * dy, 0, 560);
+      const proj = clamp(rx * dx + ry * dy, 0, b.len || 560); // Nana's scaled spotlight carries its own reach
       const px = b.x + dx * proj, py = b.y + dy * proj;
       if (dist(p.x, p.y, px, py) < 17) { b.hit = true; G.hurt(13, true); }
     }
@@ -1258,9 +1287,10 @@ export function drawBeams(ctx, G, t) {
     gr.addColorStop(0.5, `rgba(255,255,255,${0.95 * k + 0.05})`);
     gr.addColorStop(1, 'rgba(255,42,133,0)');
     ctx.fillStyle = gr;
-    ctx.fillRect(0, -w, 560, w * 2);
+    const L = b.len || 560;
+    ctx.fillRect(0, -w, L, w * 2);
     ctx.fillStyle = `rgba(255,42,133,${0.5 * k})`;
-    ctx.fillRect(0, -w * 1.8, 560, w * 3.6);
+    ctx.fillRect(0, -w * 1.8, L, w * 3.6);
     ctx.restore();
   }
 }
@@ -1286,6 +1316,8 @@ export function drawEnemy(ctx, e, t) {
     case 'bossnana': drawNana(ctx, e, t, flash); break;
     case 'bossjacky': drawJacky(ctx, e, t, flash); break;
   }
+  // unified boss highlight — rim stroke hugging the collision footprint
+  if (e.boss) drawBossRim(ctx, e, t);
   // burn glow
   if (e.burnT > 0 && !flash) {
     ctx.save(); ctx.globalAlpha = 0.4 + 0.2 * Math.sin(t * 12 + e.seed);
@@ -1342,6 +1374,163 @@ export function draw(ctx, G, t) {
       ctx.fillStyle = '#ff2a85';
       ctx.fillRect(e.x - w / 2 + 1, e.y - e.r - 11, (w - 2) * e.hp / e.maxHp, 4);
     }
+  }
+}
+
+/* ============================================================
+   UNIFIED BOSS HIGHLIGHT SYSTEM — applied automatically to every
+   `boss` entity (bossvan, bossdimsum, bossho, bossnana, bossjacky):
+   · drawBossGroundRings — pulsing layered threat ring on the floor
+     pass UNDER every boss body, matched to the exact collision
+     footprint: soft wash, ink-backed accent ring, radar pulse
+     sweep, counter-rotating dash ring and orbiting markers.
+   · drawBossRim — crisp silhouette rim stroked around the hurtbox
+     inside drawEnemy, so the boss pops out of dense crowd waves.
+   · drawBossOverlays — overhead crown emblem + floating HP bar,
+     painted above every body (crowns ride leaps via e.z).
+   · drawBossPointers — screen-edge directional arrow whenever a
+     boss is off-screen (screen-space pass in main.js).
+   Flat strokes and gradients only — zero shadowBlur, 60 FPS safe.
+   ============================================================ */
+function bossRgb(e) { return (BOSS_META[e.type] || {}).rgb || '255,23,68'; }
+
+export function drawBossGroundRings(ctx, G, t) {
+  const bounds = getViewBounds(G, 220);
+  for (const e of G.enemies) {
+    if (!e.boss || e.hp <= 0) continue;
+    if (!inView(e.x, e.y, e.r * 1.7 + 32, bounds)) continue;
+    drawBossGroundRing(ctx, e, t);
+  }
+}
+
+function drawBossGroundRing(ctx, e, t) {
+  const rgb = bossRgb(e);
+  const R = e.r;
+  const pul = 0.5 + 0.5 * Math.sin(t * 2.8 + e.seed);
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  // 1) soft threat wash — flat radial gradient anchored on the footprint
+  const wash = ctx.createRadialGradient(0, 0, R * 0.25, 0, 0, R * 1.5);
+  wash.addColorStop(0, `rgba(${rgb},${0.15 + pul * 0.07})`);
+  wash.addColorStop(0.72, `rgba(${rgb},${0.06 + pul * 0.04})`);
+  wash.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = wash;
+  ctx.beginPath(); ctx.arc(0, 0, R * 1.5, 0, TAU); ctx.fill();
+  // 2) ink-backed accent ring exactly on the collision footprint
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(13,9,25,0.6)'; ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.arc(0, 0, R + 5, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = `rgba(${rgb},${0.55 + 0.4 * pul})`; ctx.lineWidth = 3.2;
+  ctx.beginPath(); ctx.arc(0, 0, R + 5, 0, TAU); ctx.stroke();
+  // 3) radar pulse sweep — bright arc segment orbiting the ring
+  const swA = t * 1.7 + e.seed;
+  ctx.strokeStyle = `rgba(255,255,255,${0.3 + 0.3 * pul})`; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(0, 0, R + 5, swA, swA + 1.05); ctx.stroke();
+  // 4) counter-rotating inner dash ring (dash offset drives the spin)
+  ctx.strokeStyle = `rgba(${rgb},0.42)`; ctx.lineWidth = 2;
+  ctx.setLineDash([9, 9]); ctx.lineDashOffset = -t * 26;
+  ctx.beginPath(); ctx.arc(0, 0, R * 0.76, 0, TAU); ctx.stroke();
+  ctx.setLineDash([]);
+  // 5) orbiting diamond markers — ink diamond + accent core
+  for (let i = 0; i < 6; i++) {
+    const a = t * 0.65 + e.seed + i * TAU / 6;
+    ctx.save();
+    ctx.translate(Math.cos(a) * (R + 15), Math.sin(a) * (R + 15));
+    ctx.rotate(a);
+    ctx.fillStyle = 'rgba(13,9,25,0.75)';
+    ctx.beginPath(); ctx.moveTo(6.5, 0); ctx.lineTo(0, 4.8); ctx.lineTo(-6.5, 0); ctx.lineTo(0, -4.8); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = `rgba(${rgb},${0.68 + 0.32 * pul})`;
+    ctx.beginPath(); ctx.moveTo(4, 0); ctx.lineTo(0, 2.9); ctx.lineTo(-4, 0); ctx.lineTo(0, -2.9); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/* Silhouette rim — drawn inside drawEnemy right after the body pass, so
+   it wraps the boss's hurtbox silhouette against any background. */
+function drawBossRim(ctx, e, t) {
+  const rgb = bossRgb(e);
+  const pul = 0.5 + 0.5 * Math.sin(t * 4.2 + e.seed * 2);
+  const R = e.r + 2.5;
+  ctx.strokeStyle = 'rgba(13,9,25,0.85)'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = `rgba(${rgb},${0.6 + 0.35 * pul})`; ctx.lineWidth = 2.4;
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.stroke();
+  // travelling rim-light sheen — a slow bright arc crawling the silhouette
+  const sa = -t * 1.1 + e.seed;
+  ctx.strokeStyle = `rgba(255,255,255,${0.3 + 0.25 * pul})`; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, 0, R, sa, sa + 1.15); ctx.stroke();
+}
+
+/* Overhead crown emblem + floating HP bar — painted in one pass above
+   every entity so boss badges never get buried by crowd y-sorting. */
+export function drawBossOverlays(ctx, G, t) {
+  const bounds = getViewBounds(G, 260);
+  for (const e of G.enemies) {
+    if (!e.boss || e.hp <= 0) continue;
+    if (!inView(e.x, e.y - e.r - 30, e.r + 120, bounds)) continue;
+    const meta = BOSS_META[e.type] || {};
+    const col = meta.col || '#ff1744';
+    const bob = Math.sin(t * 3 + e.seed) * 3;
+    const cx = e.x, cy = e.y - (e.z || 0) - e.r - 46 + bob;
+    ctx.save();
+    ctx.translate(cx, cy);
+    // crown emblem — gold zigzag with ink outline + accent gem
+    ctx.beginPath();
+    ctx.moveTo(-13, 8); ctx.lineTo(-13, -3); ctx.lineTo(-6, 2.5); ctx.lineTo(0, -9);
+    ctx.lineTo(6, 2.5); ctx.lineTo(13, -3); ctx.lineTo(13, 8);
+    ctx.closePath();
+    ctx.fillStyle = '#ffc400'; ctx.fill();
+    ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(0, 3.5, 2.6, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#fdf6e3';
+    ctx.beginPath(); ctx.arc(-13, -3, 2, 0, TAU); ctx.arc(13, -3, 2, 0, TAU); ctx.fill();
+    ctx.restore();
+    // floating HP bar under the crown
+    const bw = Math.max(72, e.r * 1.9), bh = 8;
+    const bx = cx - bw / 2, by = cy + 15;
+    const frac = clamp(e.hp / e.maxHp, 0, 1);
+    ctx.beginPath(); ctx.roundRect(bx - 2.5, by - 2.5, bw + 5, bh + 5, 4.5);
+    ctx.fillStyle = 'rgba(13,9,25,0.88)'; ctx.fill();
+    ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 3);
+    ctx.fillStyle = '#2a2140'; ctx.fill();
+    if (frac > 0) {
+      ctx.beginPath(); ctx.roundRect(bx, by, Math.max(3, bw * frac), bh, 3);
+      ctx.fillStyle = col; ctx.fill();
+      ctx.beginPath(); ctx.roundRect(bx + 1, by + 1, Math.max(2, bw * frac - 2), 2.4, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fill();
+    }
+  }
+}
+
+/* Screen-edge off-screen pointer — a chunky ink-outlined arrow pinned to
+   the viewport edge, pointing at every off-screen boss. Screen space. */
+export function drawBossPointers(ctx, G, t) {
+  const { vw, vh, cam } = G;
+  const zoom = cam.zoom || 1;
+  const cx = cam.x + cam.shx, cy = cam.y + cam.shy;
+  const hw = vw / 2, hh = vh / 2, m = 48;
+  for (const e of G.enemies) {
+    if (!e.boss || e.hp <= 0) continue;
+    const sx = (e.x - cx) * zoom + hw, sy = (e.y - cy) * zoom + hh;
+    if (sx >= m && sx <= vw - m && sy >= m && sy <= vh - m) continue; // on-screen
+    const meta = BOSS_META[e.type] || {};
+    const px = clamp(sx, m, vw - m), py = clamp(sy, m, vh - m);
+    const ang = Math.atan2(sy - hh, sx - hw);
+    const pul = 1 + 0.09 * Math.sin(t * 6.5 + e.seed);
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(ang);
+    ctx.scale(pul, pul);
+    ctx.beginPath();
+    ctx.moveTo(21, 0); ctx.lineTo(-12, -14); ctx.lineTo(-5, 0); ctx.lineTo(-12, 14);
+    ctx.closePath();
+    ctx.fillStyle = meta.col || '#ff1744'; ctx.fill();
+    ctx.strokeStyle = INK; ctx.lineWidth = 3.5; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-1, -6.5); ctx.lineTo(-1, 6.5); ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fill();
+    ctx.restore();
   }
 }
 
@@ -1491,7 +1680,7 @@ function drawSpirit(ctx, e, t, flash) {
   ctx.translate(0, bob);
   // telegraph line
   if (e.phase === 'tele') {
-    const k = 1 - e.phT / 1.05;
+    const k = 1 - e.phT / 1.3;
     ctx.save(); ctx.rotate(e.aim - 0);
     ctx.globalAlpha = 0.35 + 0.3 * Math.sin(t * 22);
     ctx.strokeStyle = '#ff2a85'; ctx.lineWidth = 2 + k * 3;
@@ -1922,6 +2111,7 @@ function drawBoar(ctx, e, t, flash) {
 }
 
 function drawHo(ctx, e, t, flash) {
+  const s = e.bs; // design-unit body scale — ground telegraphs share it 1:1
   const flip = Math.cos(e.facing) < 0 ? -1 : 1;
   const flare = e.phase === 'flare';
   const ftele = e.phase === 'flareTele';
@@ -1930,13 +2120,13 @@ function drawHo(ctx, e, t, flash) {
   const dtele = e.phase === 'dashTele';
   const dash = e.phase === 'dash';
   // dash spotlight lane (under body)
-  if (dtele) drawChargeLane(ctx, e, 420, 46, t);
+  if (dtele) drawChargeLane(ctx, e, 420 * s, 46 * s, t);
   // sweep ground circle — the radius the rotating leg strikes on
   if (stele || sweep) {
     ctx.save();
     ctx.strokeStyle = sweep ? 'rgba(255,213,74,0.85)' : 'rgba(255,213,74,0.5)';
     ctx.lineWidth = 3; ctx.setLineDash([12, 9]);
-    ctx.beginPath(); ctx.arc(0, 0, 122, 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 122 * s, 0, TAU); ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
   }
@@ -1945,17 +2135,18 @@ function drawHo(ctx, e, t, flash) {
     ctx.save();
     ctx.strokeStyle = `rgba(255,213,74,${0.5 + 0.4 * Math.sin(t * 16)})`;
     ctx.lineWidth = 3; ctx.setLineDash([8, 7]);
-    ctx.beginPath(); ctx.arc(0, 0, 88, 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, 88 * s, 0, TAU); ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = '#ffd54a';
     for (let i = 0; i < 5; i++) {
       const a = t * 4 + i * TAU / 5;
-      ctx.beginPath(); ctx.arc(Math.cos(a) * 88, Math.sin(a) * 88, 3, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(Math.cos(a) * 88 * s, Math.sin(a) * 88 * s, 3, 0, TAU); ctx.fill();
     }
     ctx.restore();
   }
   drawSh(ctx, 0, e.r + 12, e.r * 1.05);
   ctx.save();
+  ctx.scale(s, s); // design-unit body — 1:1 with the scaled hitboxes
   if (flare) ctx.rotate(e.spinAng || 0);
   ctx.scale(flip, 1);
   const hop = Math.abs(Math.sin(e.hopT || 0));
@@ -2003,6 +2194,7 @@ function drawHo(ctx, e, t, flash) {
   if (sweep) {
     const a = e.sweepA || 0;
     ctx.save();
+    ctx.scale(s, s); // leg geometry is design units; strike radius is 122 * s
     ctx.rotate(a);
     // motion smear trailing the leg
     ctx.fillStyle = 'rgba(255,213,74,0.26)';
@@ -2016,34 +2208,35 @@ function drawHo(ctx, e, t, flash) {
 }
 
 function drawNana(ctx, e, t, flash) {
+  const s = e.bs; // design-unit body scale — telegraphs & rings share it 1:1
   const flip = Math.cos(e.facing) < 0 ? -1 : 1;
   const wave = e.phase === 'wave';
   const wtele = e.phase === 'waveTele';
   const stele = e.phase === 'spotTele';
   // contracting heart ring during the wave telegraph
   if (wtele) {
-    const rr = 270 * (0.4 + 0.6 * clamp(e.phT / 0.7, 0, 1));
+    const rr = 270 * s * (0.4 + 0.6 * clamp(e.phT / 0.7, 0, 1));
     ctx.save();
     ctx.strokeStyle = 'rgba(255,42,133,0.75)'; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.arc(0, 0, rr, 0, TAU); ctx.stroke();
     ctx.strokeStyle = 'rgba(0,229,255,0.5)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, 0, Math.max(4, rr - 7), 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, Math.max(4, rr - 7 * s), 0, TAU); ctx.stroke();
     ctx.restore();
   }
   // spotlight lane telegraph from the mic hand
   if (stele) {
     ctx.save();
-    ctx.translate(0, -26);
+    ctx.translate(0, -26 * s);
     ctx.rotate(e.aim);
     const pulse = 0.5 + 0.5 * Math.sin(t * 20);
     const gr = ctx.createLinearGradient(14, 0, 574, 0);
     gr.addColorStop(0, `rgba(255,255,255,${0.42 * pulse})`);
     gr.addColorStop(1, 'rgba(255,42,133,0)');
     ctx.fillStyle = gr;
-    ctx.fillRect(14, -10, 560, 20);
+    ctx.fillRect(14 * s, -10 * s, 560 * s, 20 * s);
     ctx.strokeStyle = `rgba(255,42,133,${0.8 * pulse})`; ctx.lineWidth = 2.5;
     ctx.setLineDash([10, 8]);
-    ctx.strokeRect(14, -10, 560, 20);
+    ctx.strokeRect(14 * s, -10 * s, 560 * s, 20 * s);
     ctx.setLineDash([]);
     ctx.restore();
   }
@@ -2051,16 +2244,16 @@ function drawNana(ctx, e, t, flash) {
   if (wave && e.rings) {
     for (const ring of e.rings) {
       if (ring.r <= 0) continue;
-      const k = clamp(1 - ring.r / 300, 0, 1);
+      const k = clamp(1 - ring.r / (300 * s), 0, 1);
       ctx.save();
       ctx.strokeStyle = `rgba(255,42,133,${0.3 + 0.55 * k})`;
-      ctx.lineWidth = 10 * (1 - k * 0.5) + 3;
+      ctx.lineWidth = (10 * (1 - k * 0.5) + 3) * s;
       ctx.beginPath(); ctx.arc(0, 0, ring.r, 0, TAU); ctx.stroke();
       ctx.strokeStyle = `rgba(0,229,255,${0.2 + 0.5 * k})`;
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(0, 0, Math.max(3, ring.r - 9), 0, TAU); ctx.stroke();
+      ctx.lineWidth = 3 * s;
+      ctx.beginPath(); ctx.arc(0, 0, Math.max(3, ring.r - 9 * s), 0, TAU); ctx.stroke();
       ctx.fillStyle = `rgba(255,213,74,${0.5 + 0.4 * k})`;
-      ctx.font = '700 16px Fredoka, "Microsoft JhengHei", sans-serif';
+      ctx.font = '700 ' + Math.round(16 * s) + 'px Fredoka, "Microsoft JhengHei", sans-serif';
       for (let i = 0; i < 4; i++) {
         const a = i * TAU / 4 + t * 2;
         ctx.fillText('♪', Math.cos(a) * ring.r - 5, Math.sin(a) * ring.r + 5);
@@ -2070,6 +2263,7 @@ function drawNana(ctx, e, t, flash) {
   }
   drawSh(ctx, 0, e.r + 11, e.r * 0.95);
   ctx.save();
+  ctx.scale(s, s); // design-unit body — 1:1 with the scaled hitboxes
   ctx.scale(flip, 1);
   ctx.rotate(Math.sin(t * 3 + e.seed) * 0.08);
   // tall white platform boots
@@ -2126,6 +2320,7 @@ function drawNana(ctx, e, t, flash) {
 }
 
 function drawJacky(ctx, e, t, flash) {
+  const s = e.bs; // design-unit body scale — target ring & cone share it 1:1
   const flip = Math.cos(e.facing) < 0 ? -1 : 1;
   const z = e.z || 0;
   const ftele = e.phase === 'flurryTele', flurry = e.phase === 'flurry';
@@ -2140,14 +2335,14 @@ function drawJacky(ctx, e, t, flash) {
     ctx.save();
     ctx.strokeStyle = `rgba(255,196,0,${0.5 + 0.4 * pk})`;
     ctx.lineWidth = 4; ctx.setLineDash([12, 8]);
-    ctx.beginPath(); ctx.arc(ox, oy, 112, 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.arc(ox, oy, 112 * s, 0, TAU); ctx.stroke();
     ctx.setLineDash([]);
     ctx.strokeStyle = `rgba(255,109,58,${0.45 + 0.4 * pk})`;
     ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(ox, oy, 112 * (0.35 + 0.65 * clamp(1 - e.phT / 0.55, 0, 1)), 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.arc(ox, oy, 112 * s * (0.35 + 0.65 * clamp(1 - e.phT / 0.55, 0, 1)), 0, TAU); ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(ox - 14, oy); ctx.lineTo(ox + 14, oy);
-    ctx.moveTo(ox, oy - 14); ctx.lineTo(ox, oy + 14);
+    ctx.moveTo(ox - 14 * s, oy); ctx.lineTo(ox + 14 * s, oy);
+    ctx.moveTo(ox, oy - 14 * s); ctx.lineTo(ox, oy + 14 * s);
     ctx.stroke();
     ctx.restore();
   }
@@ -2159,12 +2354,12 @@ function drawJacky(ctx, e, t, flash) {
     ctx.fillStyle = `rgba(255,196,0,${0.14 + 0.12 * pk})`;
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.arc(0, 0, 122, -0.42, 0.42);
+    ctx.arc(0, 0, 122 * s, -0.42, 0.42);
     ctx.closePath(); ctx.fill();
     ctx.restore();
   }
   // shadow stays on the ground through leaps
-  drawSh(ctx, 0, e.r + 11, e.r * (1 - z / 300));
+  drawSh(ctx, 0, e.r + 11, e.r * (1 - z / (300 * s)));
   ctx.save();
   ctx.translate(0, -z);
   if (flipPh) {
@@ -2173,6 +2368,7 @@ function drawJacky(ctx, e, t, flash) {
     ctx.translate(0, 10);
   }
   if (fly) ctx.rotate(0.25); // leaning leap pose
+  ctx.scale(s, s); // design-unit body — 1:1 with the scaled hitboxes
   ctx.scale(flip, 1);
   // legs
   if (fly) {
@@ -2278,4 +2474,4 @@ export function drawMinion(ctx, m, t) {
   ctx.restore();
 }
 
-export default { spawnEnemy, updateDirector, update, damageEnemy, applyAilment, updateBeams, drawBeams, draw, drawEnemy, drawMinion, bossBarInfo, DEFS };
+export default { spawnEnemy, updateDirector, update, damageEnemy, applyAilment, updateBeams, drawBeams, draw, drawEnemy, drawMinion, bossBarInfo, drawBossGroundRings, drawBossOverlays, drawBossPointers, BOSS_META, DEFS };

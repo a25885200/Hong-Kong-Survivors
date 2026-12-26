@@ -25,14 +25,14 @@ export const CFG = {
     xiaolongbaoDuration: 5,  // healing-over-time duration (s)
     xiaolongbaoRegen: 0.02, // max HP restored per second
     magnetRate: 0.016,   // base magnet drop chance (× dropRate)
-    jadeRate: 0.05,      // bonus jade roll on normal kills (× dropRate)
+    jadeRate: 0.06,      // bonus jade roll on normal kills (× dropRate)
     bunHeal: 30,         // pineapple-bun heal amount
     pickupCap: 320,      // hard cap on live pickups
     coinSfxCd: 0.07,     // coin sfx retrigger throttle (s)
     magnetPull: 2600,    // magnetised pickup acceleration (zero-g pull)
     magnetMaxSpd: 1500,  // magnetised pickup speed cap
     grabR: 27,           // normal pickup grab radius
-    chestGrabR: 46,      // treasure-chest grab radius
+    chestGrabR: 200,      // treasure-chest grab radius
   },
 
   /* ---------------- global player stats (defaults) ---------------- */
@@ -105,9 +105,9 @@ export const CFG = {
     eliteHp: 2,           // elite HP multiplier
     eliteXp: 6,             // elite XP multiplier
     hpBase: 0.60,           // ★ global HP scale — keeps late game fast, not spongy
-    hpRampPerMin: 0.08,     // uncapped HP growth per minute survived (was 0.22)
-    dmgBaseMult: 1.5,       // 2.5× enemy damage from the start
-    dmgRampPerMin: 0.03,     // uncapped +10% damage multiplier per minute
+    hpRampPerMin: 0.135,     // uncapped HP growth per minute survived (was 0.22)
+    dmgBaseMult: 1.65,       // 2.5× enemy damage from the start
+    dmgRampPerMin: 0.08,     // uncapped +10% damage multiplier per minute
     spdRampCap: 0.3,        // speed-ramp ceiling
     spawnBase: 1,        // first spawn tick interval (s)
     spawnRamp: 0.0016,      // interval shrink per second
@@ -115,7 +115,7 @@ export const CFG = {
     spawnPer: 95,           // seconds per extra enemy per tick
     bossEvery: 120,         // boss cadence (s)
     bossHpStep: 0.25,       // HP step per boss killed
-    bossHpMult: 2.3,          // all boss HP multiplier
+    bossHpMult: 2.5,          // all boss HP multiplier
   },
 };
 
