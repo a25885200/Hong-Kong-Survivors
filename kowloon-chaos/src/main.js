@@ -8,7 +8,7 @@ import A from './audio.js';
 import { Particles } from './particles.js';
 import R, { drawShadow, makeCloth, updateCloth, drawPlayer, drawPickup, genProps } from './renderer.js';
 import E from './enemies.js';
-import W, { WEAPONS } from './weapons.js';
+import W, { WEAPONS, aoeM } from './weapons.js';
 import UI from './ui.js';
 
 const $ = s => document.querySelector(s);
@@ -136,7 +136,7 @@ function hurtPlayer(dmg, fromEnemy = false) {
     Particles.callout(p.x, p.y - 44, '反擊!', '#ff4d5e');
     for (const e of G.enemies) {
       if (e.hp <= 0) continue;
-      if (dist(e.x, e.y, p.x, p.y) < 188 * G.stats.aoe + e.r) { // ★ wider counter-bash
+      if (dist(e.x, e.y, p.x, p.y) < 188 * aoeM(G) + e.r) { // ★ wider counter-bash (aoeM floors negative aoe at 0)
         E.damageEnemy(G, e, W.skillDmg(G, 5, 40 / 34), { src: 'bash', weapon: 5, ang: Math.atan2(p.y - e.y, p.x - e.x), kb: 1.8 });
         e.stunT = Math.max(e.stunT, 0.8);
       }
@@ -147,11 +147,12 @@ G.hurt = hurtPlayer;
 
 function dashSweep(dmg) {
   const p = G.player;
+  const dmgMul = Math.max(0, G.stats.dmg); // negative dmg stat = whiff, never heal-on-sweep
   for (const e of G.enemies) {
     if (e.hp <= 0 || e.dashCd > 0) continue;
-    if (dist(e.x, e.y, p.x, p.y) < e.r + 46 * G.stats.aoe) { // ★ wider MTR dash sweep
+    if (dist(e.x, e.y, p.x, p.y) < e.r + 46 * aoeM(G)) { // ★ wider MTR dash sweep
       e.dashCd = 0.5;
-      E.damageEnemy(G, e, dmg * G.stats.dmg, { src: 'dash', weapon: 0, ang: Math.atan2(p.y - e.y, p.x - e.x), kb: 1.5 });
+      E.damageEnemy(G, e, dmg * dmgMul, { src: 'dash', weapon: 0, ang: Math.atan2(p.y - e.y, p.x - e.x), kb: 1.5 });
       Particles.sparks(e.x, e.y, '#00e5ff', 4, 260);
     }
   }
@@ -177,7 +178,9 @@ function updatePlayer(dt) {
   const ax = input.moveAxis();
   p.moving = !!(ax.x || ax.y);
   if (p.moving) p.walk += dt * 11.5;
-  const spd = 240 * G.stats.spd * (p.wpn === 1 ? 0.85 : 1) * (p.spdBoostT > 0 ? 1.4 : 1) * (p.frenzyT > 0 ? 1.25 : 1);
+  /* spd ≤ 0 roots the player in place (debt design: stop, never walk
+     backwards) — the clamp keeps the floor honest. */
+  const spd = 240 * Math.max(0, G.stats.spd) * (p.wpn === 1 ? 0.85 : 1) * (p.spdBoostT > 0 ? 1.4 : 1) * (p.frenzyT > 0 ? 1.25 : 1);
   if (p.dashT > 0) {
     p.dashT -= dt;
     p.vx = Math.cos(p.dashAng) * 1850; p.vy = Math.sin(p.dashAng) * 1850;
@@ -200,7 +203,7 @@ function updatePlayer(dt) {
     p.vx = Math.cos(p.whirlAng) * 950; p.vy = Math.sin(p.whirlAng) * 950;
     for (const e of G.enemies) {
       if (e.hp <= 0 || e.dashCd > 0) continue;
-      if (dist(e.x, e.y, p.x, p.y) < e.r + 92 * G.stats.aoe) { // ★ wider whirlwind blade
+      if (dist(e.x, e.y, p.x, p.y) < e.r + 92 * aoeM(G)) { // ★ wider whirlwind blade
         e.dashCd = 0.22;
         E.damageEnemy(G, e, W.skillDmg(G, 6, 22 / 16), { src: 'whirl', weapon: 6, ang: Math.atan2(p.y - e.y, p.x - e.x), kb: 1.2 });
         Particles.sparks(e.x, e.y, '#e53950', 3, 240);
@@ -246,9 +249,16 @@ function updatePlayer(dt) {
     if (p.shT >= 5) { p.shT = 0; p.shield++; A.sfx('clink'); Particles.ring(p.x, p.y, '#00e5ff', 52, 4); }
   } else p.shT = 0;
   // slow HP regeneration (tonic upgrades) — pauses for 6s after a hit
-  if (G.stats.regen > 0 && p.regenT <= 0 && p.hp > 0 && p.hp < p.maxHp) {
-    p.hpAcc += G.stats.regen * dt;
-    if (p.hpAcc >= 1) { const h = Math.floor(p.hpAcc); p.hpAcc -= h; p.hp = Math.min(p.maxHp, p.hp + h); }
+  /* Negative regen (debt / curse) flips to a drain floored at 1 HP —
+     debt eats you alive but never outright kills. Still pauses 6s after
+     a hit, same as the tonic branch. */
+  if (p.regenT <= 0 && p.hp > 0 && p.hp < p.maxHp) {
+    if (G.stats.regen > 0) {
+      p.hpAcc += G.stats.regen * dt;
+      if (p.hpAcc >= 1) { const h = Math.floor(p.hpAcc); p.hpAcc -= h; p.hp = Math.min(p.maxHp, p.hp + h); }
+    } else if (G.stats.regen < 0) {
+      p.hp = Math.max(1, p.hp + G.stats.regen * dt);
+    }
   }
   if (p.xiaolongbaoT > 0) {
     const activeDt = Math.min(dt, p.xiaolongbaoT);
@@ -288,7 +298,10 @@ function updateMinions(dt) {
 /* ---------------- pickups ---------------- */
 function addXp(n) {
   const p = G.player;
-  p.xp += n * (G.stats.xpGain || 1); // Octopus Wisdom stacks multiply every pickup
+  /* Octopus Wisdom stacks multiply every pickup. A negative xpGain (debt
+     card) subtracts XP instead — the pool can run negative and the HUD
+     bar clamps at 0%; you simply earn the debt back. */
+  p.xp += n * (G.stats.xpGain || 1);
   let leveled = false;
   while (p.xp >= p.xpNext) {
     p.xp -= p.xpNext;

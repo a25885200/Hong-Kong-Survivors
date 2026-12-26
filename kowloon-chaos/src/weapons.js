@@ -53,7 +53,11 @@ const INK = '#120d1d';
 
 /* AoE multiplier — every sweep, blast and field radius scales with the
    "Big Area Gang" card stack. */
-const aoeM = G => (G.stats && G.stats.aoe) || 1;
+/* The stat pool can run NEGATIVE (debuff / debt cards), so the radius is
+   floored at 0: a debuffed swing gets tighter but never inverts into
+   mirrored geometry. Exported so main.js melee (bash / dash sweep /
+   whirlwind) scales through the same guard. */
+export const aoeM = G => Math.max(0, (G.stats && typeof G.stats.aoe === 'number' ? G.stats.aoe : 1));
 const primaryAoeM = (G, wpn) => aoeM(G) * (CFG.meleeWeapons.includes(wpn) ? CFG.aoe.meleeBase : 1);
 
 /* Projectile kinds that pass through foes with per-foam bookkeeping.
@@ -160,10 +164,12 @@ export const W = {
        primary hit = pool
        skill hit   = pool × skillRatio(r1/r2) × ActiveSkillMultiplier(wsm)
 
-     wbase[i] = flat Base Damage from upgrade cards;  wsm[i] = the
-     per-weapon Active Skill Damage Multiplier stack. */
+      wbase[i] = flat Base Damage from upgrade cards;  wsm[i] = the
+      per-weapon Active Skill Damage Multiplier stack. */
   pool(G, i) {
-    return (WEAPONS[i].dmg + (G.wbase[i] || 0)) * G.wlv[i] * G.stats.dmg;
+    /* stats.dmg floors at 0: a fully-debuffed weapon whiffs instead of
+       dealing negative damage that heals every foe it touches. */
+    return (WEAPONS[i].dmg + (G.wbase[i] || 0)) * G.wlv[i] * Math.max(0, G.stats.dmg);
   },
 
   skillDmg(G, i, ratio) {
@@ -200,7 +206,10 @@ export const W = {
       }
 
       if (def.fire > 0 && cds.fire <= 0) {
-        cds.fire = def.fire / rateMul;
+        /* rateMul ≤ 0 (debuff / debt) must not collapse the cooldown to
+           zero or below — floor the effective rate so a fully-debuffed
+           weapon fires 20× slower instead of every single frame. */
+        cds.fire = def.fire / Math.max(0.05, rateMul);
         if (wpn === 0) this._neonCleaverSwing(G, this.pool(G, wpn));
         else if (wpn === 1) this._waffleShot(G, def, this.pool(G, wpn));
         else if (wpn === 3) this._mahjongShot(G, def, this.pool(G, wpn));

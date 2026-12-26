@@ -216,8 +216,10 @@ export function applyAilment(G, e, weaponIndex, hitDmg = 0) {
   const effectiveChance = clamp(base * (1 + bonus), 0, 1);
   if (Math.random() > effectiveChance) return;
 
-  const effect = 1 + (G.stats.ailmentEffect || 0);
-  const duration = 1 + (G.stats.ailmentDuration || 0);
+  /* Debuff / debt cards can push these below zero — floor both so DoT and
+     chain ticks never invert into enemy healing. */
+  const effect = Math.max(0, 1 + (G.stats.ailmentEffect || 0));
+  const duration = Math.max(0, 1 + (G.stats.ailmentDuration || 0));
   switch (ailment) {
     case 'shock': {
       let chained = 0;
@@ -295,7 +297,8 @@ export function damageEnemy(G, e, dmg, opt = {}) {
   }
   const cc = G.stats.crit !== undefined ? G.stats.crit : 0.1;
   const crit = opt.crit !== undefined ? !!opt.crit : Math.random() < cc;
-  if (crit) d *= (G.stats.critDmg !== undefined ? G.stats.critDmg : 1.85);
+  // negative critDmg (debt) floors at 0 — crits whiff, they never heal
+  if (crit) d *= Math.max(0, G.stats.critDmg !== undefined ? G.stats.critDmg : 1.85);
   e.hp -= d; e.flash = 0.06;
   // knockback = AWAY from the attacker (ang points at the attacker)
   const kb = e.kb * (opt.kb ?? 1);

@@ -36,8 +36,15 @@ export const CFG = {
   },
 
   /* ---------------- global player stats (defaults) ---------------- */
+  /* The pool may run NEGATIVE (debuff / debt cards). Consumer floors:
+     dmg · critDmg · ailmentEffect · ailmentDuration ≥ 0 (whiff, never
+     heal), rate multiplier ≥ 0.05 (20× slower, never every-frame),
+     aoe ≥ 0 (tighter, never mirrored), spd ≥ 0 (rooted, never reverse),
+     regen < 0 drains HP to a floor of 1, xpGain < 0 subtracts XP,
+     magnet · dropRate · proj · pierce · summons < 0 simply yield
+     nothing. Full doctrine: WEAPONS.md → Global Rules. */
   stats: {
-    dmg: 1.2, rate: 1, spd: 1,
+    dmg: 1.1, rate: 1, spd: 1,
     magnet: 95, maxShield: 2,
     regen: 0,
     crit: 0.08, critDmg: 1.85,
@@ -115,7 +122,7 @@ export const CFG = {
     eliteHp: 2,           // elite HP multiplier
     eliteXp: 6,             // elite XP multiplier
     hpBase: 1.0,           // ★ global HP scale — keeps late game fast, not spongy
-    hpRampPerMin: 0.2,     // uncapped HP growth per minute survived (was 0.22)
+    hpRampPerMin: 0.25,     // uncapped HP growth per minute survived (was 0.22)
     dmgBaseMult: 1.65,       // 2.5× enemy damage from the start
     dmgRampPerMin: 0.08,     // uncapped +10% damage multiplier per minute
     spdRampCap: 0.3,        // speed-ramp ceiling

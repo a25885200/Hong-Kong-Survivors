@@ -325,14 +325,21 @@ export const UI = {
   /* ---------------- live player stats panel ---------------- */
   updateStats(G) {
     const p = G.player, s = G.stats, L = this.last;
+    /* Sign-aware delta formatting: the stat pool can run negative (debuff
+       / debt cards), so deltas show a true minus sign (U+2212) instead of
+       "+-14%". Absolute multipliers (×dmg, ×critDmg) and derived rows
+       (dred, shield) read naturally signed or already floor at 0. */
+    const sgn = (v, f) => (v < 0 ? '−' : '+') + f(Math.abs(v));
+    const sgnPct = v => sgn(v, x => Math.round(x * 100));
+    const sgnNum = v => sgn(v, x => (Number.isInteger(v) ? x : x.toFixed(1)));
     const vals = {
       hp: Math.ceil(p.hp) + '/' + p.maxHp,
-      regen: s.regen > 0 ? '+' + s.regen.toFixed(1) + '/s' : '—',
+      regen: s.regen !== 0 ? sgn(s.regen, x => x.toFixed(1)) + '/s' : '—',
       dmg: '×' + s.dmg.toFixed(2),
       skmult: '×' + ((G.wsm && G.wsm[p.wpn]) || 1).toFixed(2),
-      atkspd: '+' + Math.round((s.rate - 1) * 100) + '%',
+      atkspd: sgnPct(s.rate - 1) + '%',
       cdr: Math.round(s.cdr * 100) + '%',
-      spd: '+' + Math.round((s.spd - 1) * 100) + '%',
+      spd: sgnPct(s.spd - 1) + '%',
       crit: Math.round(s.crit * 100) + '%',
       critd: '×' + s.critDmg.toFixed(2),
       armor: Math.round(s.armor * 100) + '%',
@@ -342,15 +349,15 @@ export const UI = {
       drsub: 'ARMOR ' + Math.round(s.armor * 100) + '%',
       magnet: String(Math.round(s.magnet)),
       shield: p.shield + '/' + G.stats.maxShield,
-      aoe: '+' + Math.round((s.aoe - 1) * 100) + '%',
-      proj: '+' + (Number.isInteger(s.proj) ? s.proj : s.proj.toFixed(1)),
-      pierce: '+' + (Number.isInteger(s.pierce) ? s.pierce : s.pierce.toFixed(1)),
-      summon: '+' + (Number.isInteger(s.summons) ? s.summons : s.summons.toFixed(1)),
-      xpg: '+' + Math.round(((s.xpGain || 1) - 1) * 100) + '%',
-      drop: '+' + Math.round(((s.dropRate || 1) - 1) * 100) + '%',
-      ailchance: '+' + Math.round((s.ailmentChance || 0) * 100) + '%',
-      aileffect: '+' + Math.round((s.ailmentEffect || 0) * 100) + '%',
-      ailduration: '+' + Math.round((s.ailmentDuration || 0) * 100) + '%',
+      aoe: sgnPct(s.aoe - 1) + '%',
+      proj: sgnNum(s.proj),
+      pierce: sgnNum(s.pierce),
+      summon: sgnNum(s.summons),
+      xpg: sgnPct((s.xpGain || 1) - 1) + '%',
+      drop: sgnPct((s.dropRate || 1) - 1) + '%',
+      ailchance: sgnPct(s.ailmentChance || 0) + '%',
+      aileffect: sgnPct(s.ailmentEffect || 0) + '%',
+      ailduration: sgnPct(s.ailmentDuration || 0) + '%',
     };
     for (const k in vals) {
       if (L.sp[k] !== vals[k]) {
