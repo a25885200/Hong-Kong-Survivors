@@ -1,0 +1,6 @@
+{
+  "name": "kowloon-chaos",
+  "private": true,
+  "type": "module",
+  "description": "九龍大亂鬥 Kowloon Chaos — HK survivors-like. Zero-dependency static ES-module game served by server.mjs."
+}

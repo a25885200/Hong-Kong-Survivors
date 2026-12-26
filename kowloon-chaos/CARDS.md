@@ -5,6 +5,8 @@ This catalog covers universal cards, weapon-family cards, weapon unlocks, and th
 Rarity tiers: **Street** (rarity 0), **Deluxe** (rarity 1), **Legendary** (rarity 2). Repeatable cards have no stack limit.
 Offensive card bonuses are reduced by 20%; fractional projectile, pierce, summon, and talisman bonuses are probabilistically rounded to preserve their listed averages.
 
+Armor points from cards and gear (Newspaper Jacket, Folding Stool) stack into one raw armor pool that converts to effective damage reduction through a hyperbolic diminishing-returns curve: every stack still helps, and the total asymptotically approaches **65% max damage reduction** without ever reaching immunity. The stats panel shows the effective reduction next to the raw armor value.
+
 Weapon-only upgrades are offered while that weapon is equipped. Unlock cards are Legendary, require an open weapon slot, and become eligible at the listed player level. Family cards are eligible when at least one qualifying weapon is equipped.
 
 ## World Pickups
@@ -28,7 +30,7 @@ Weapon-only upgrades are offered while that weapon is equipped. Unlock cards are
 | Pork Chop Tonic | 叉燒滋補 | Deluxe | +2 HP/s regeneration | Uncapped |
 | Lucky Cat Paw | 招財貓爪 | Deluxe | +4.8% critical chance | Uncapped |
 | Big Uncle Swing | 師兄重手 | Deluxe | +14.4% critical damage | Uncapped |
-| Newspaper Jacket | 日報勞累 | Deluxe | +6% damage reduction | Uncapped |
+| Newspaper Jacket | 日報勞累 | Deluxe | +6% armor (with diminishing returns up to 65% max damage reduction) | Uncapped |
 | Dim Sum Timing | 点心火候 | Deluxe | -7.2% tactical skill cooldown | Uncapped |
 | Overclocked Street God | 強到喊 | Legendary | +8% damage and +8% fire rate | Uncapped |
 | Big Area Gang | 範圍加大 | Deluxe | +9.6% area of effect | Uncapped |
@@ -115,7 +117,7 @@ Unlock: **Level 12**. Gear bonus: +8% move speed and +20 max HP. Base ailment: *
 
 ### 摺凳 — FOLDING STOOL
 
-Unlock: **Level 15**. Gear bonus: +40 max HP, +6% armor, and +1 HP/s regeneration. Base ailment: **Crush, 40%**.
+Unlock: **Level 15**. Gear bonus: +50 max HP, +7.5% armor (with diminishing returns up to 65% max damage reduction), and +6 HP/s regeneration. Base ailment: **Crush, 40%**.
 
 | Card | Rarity | Effect |
 | --- | --- | --- |

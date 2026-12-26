@@ -5,7 +5,7 @@
 import { TAU, clamp, fmtTime } from './engine.js';
 import { WEAPONS } from './weapons.js';
 import E from './enemies.js';
-import { CFG } from './config.js';
+import { CFG, getEffectiveArmor } from './config.js';
 import A from './audio.js';
 
 const $ = s => document.querySelector(s);
@@ -58,7 +58,9 @@ export const UI = {
     G.statsOpen = !el.statsPanel.classList.contains('collapsed');
     el.synBox = $('#sp-syn'); el.pipWrap = $('#shield-pips');
     el.spV = {};
+    el.spSub = {};
     document.querySelectorAll('#stats-rows .sp-v').forEach(v => { el.spV[v.dataset.k] = v; });
+    document.querySelectorAll('#stats-rows .sp-sub').forEach(v => { el.spSub[v.dataset.k] = v; });
     document.querySelectorAll('#stats-rows .sp-ic').forEach(cv => this.paintIcon(cv.dataset.ic, cv.getContext('2d'), 24));
     el.statsTab.addEventListener('click', () => this.toggleStats());
     this.last = { lv: -1, hp: -1, sh: -1, hpMax: 0, time: '', kills: -1, wpn: -1, beltN: -1, boss: -1, s1p: -1, s2p: -1, s1r: null, s2r: null, q1: -1, q2: -1, d1: false, d2: false, pipN: -1, syn: '', hintFade: false, bossIntro: '', sp: {}, edTop: 1, edBot: 1, edLeft: 1, edBoss: 1 };
@@ -334,6 +336,10 @@ export const UI = {
       crit: Math.round(s.crit * 100) + '%',
       critd: '×' + s.critDmg.toFixed(2),
       armor: Math.round(s.armor * 100) + '%',
+      /* True mitigation at a glance: effective damage reduction after the
+         hyperbolic curve, with the raw armor pool as context underneath. */
+      dred: (getEffectiveArmor(s.armor) * 100).toFixed(1) + '%',
+      drsub: 'ARMOR ' + Math.round(s.armor * 100) + '%',
       magnet: String(Math.round(s.magnet)),
       shield: p.shield + '/' + G.stats.maxShield,
       aoe: '+' + Math.round((s.aoe - 1) * 100) + '%',
@@ -347,7 +353,11 @@ export const UI = {
       ailduration: '+' + Math.round((s.ailmentDuration || 0) * 100) + '%',
     };
     for (const k in vals) {
-      if (L.sp[k] !== vals[k]) { L.sp[k] = vals[k]; const el = this.el.spV[k]; if (el) el.textContent = vals[k]; }
+      if (L.sp[k] !== vals[k]) {
+        L.sp[k] = vals[k];
+        const el = this.el.spV[k] || this.el.spSub[k];
+        if (el) el.textContent = vals[k];
+      }
     }
   },
 
@@ -364,7 +374,7 @@ export const UI = {
         <canvas class="cicon" width="112" height="112"></canvas>
         <h3>${ch.name}</h3>
         <div class="cn">${ch.cn}</div>
-        <p>${ch.desc}</p>`;
+        <p>${ch.descLive ? ch.descLive(G) : ch.desc}</p>`;
       const c = card.querySelector('.cicon').getContext('2d');
       this.paintIcon(ch.icon, c, 112);
       card.addEventListener('click', () => { A.sfx('cardpick'); cb(ch); });

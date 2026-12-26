@@ -37,11 +37,11 @@ export const CFG = {
 
   /* ---------------- global player stats (defaults) ---------------- */
   stats: {
-    dmg: 1, rate: 1, spd: 1,
+    dmg: 1.2, rate: 1, spd: 1,
     magnet: 95, maxShield: 2,
     regen: 0,
     crit: 0.08, critDmg: 1.85,
-    armor: 0,
+    armor: 0.05,
     cdr: 0,
     aoe: 1,        // area-of-effect multiplier (cards add +9.6% per stack)
     proj: 0,       // bonus projectiles on projectile weapons
@@ -68,6 +68,16 @@ export const CFG = {
 
   /* ---------------- stacking stat knobs ---------------- */
   aoe: { perStack: 0.096, meleeBase: 1.2 },
+  /* Armor diminishing returns — every raw armor source feeds ONE pool
+     (Newspaper Jacket 日報勞累 +perStack per stack, Folding Stool 摺凳
+     gear bonus CFG.syn[5].armor) and the pool converts to EFFECTIVE
+     damage reduction through the hyperbolic curve below, so late stacks
+     keep helping without ever reaching linear immunity. */
+  armor: {
+    maxReduction: 0.65, // hard asymptotic ceiling — 65% max damage reduction
+    halfPoint: 65,      // raw armor % needed for 50% of maxReduction (~5.5% on the first +6% card)
+    perStack: 0.06,     // Newspaper Jacket 日報勞累 — raw armor added per stack
+  },
   summon: {
     vortexP: 0.5,        // per-roll jiangshi conversion chance
     rollsPer: 1,         // extra conversion rolls per summon stack
@@ -87,15 +97,15 @@ export const CFG = {
      diving into the crowd pays for itself. `shield` grants +N max
      milk-tea shields and refills them on acquisition. */
   syn: [
-    { rate: 0.075, spd: 0.05, shield: 1, txt: '+7.5% ATK SPD · +5% MOV SPD · +1 SHIELD' }, // 0 neon cleaver — brawler's guard
-    { crit: 0.125, txt: '+12.5% CRIT' },                                // 1 waffle gatling — rapid-fire precision
-    { cdr: 0.125, regen: 6, txt: '−12.5% SKILL CDR · +6 HP/s' },        // 2 charm fan — spirit upkeep
-    { critd: 0.3125, txt: '+31.25% CRIT DMG' },                          // 3 mahjong cannon — dealer's finishing blow
-    { spd: 0.10, hp: 13, txt: '+10% MOV SPD · +13 MAX HP' },             // 4 slipper — flying footwear, thick soles
-    { hp: 50, armor: 0.075, regen: 6, txt: '+50 MAX HP · +7.5% ARMOR · +6 HP/s' }, // 5 folding stool — sit-down fortress
+    { rate: 0.075, spd: 0.05, shield: 2, txt: '+7.5% ATK SPD · +5% MOV SPD · +2 SHIELD' }, // 0 neon cleaver — brawler's guard
+    { crit: 0.25, critd: 0.45, txt: '+25% CRIT · +45% CRIT DMG' },   // 1 waffle gatling — rapid-fire precision
+    { cdr: 0.2, regen: 6, txt: '+20% SKILL CDR · +6 HP/s' },        // 2 charm fan — spirit upkeep
+    { critd: 0.30, txt: '+30% CRIT DMG' },                          // 3 mahjong cannon — dealer's finishing blow
+    { crit: 0.10, spd: 0.15, txt: '+10% CRIT · +15% MOV SPD' },             // 4 slipper — flying footwear, thick soles
+    { hp: 50, armor: 0.075, spd: -0.05, regen: 6, txt: '+50 MAX HP · +7.5% ARMOR · +6 HP/s · -10% MOV SPD' }, // 5 folding stool — sit-down fortress
     { hp: 38, rate: 0.1875, regen: 6, txt: '+38 MAX HP · +18.75% ATTACK SPEED · +6 HP/s' }, // 6 old ox cleaver — butcher's stamina
-    { rate: 0.0875, shield: 1, spd: 0.0375, txt: '+8.75% ATK SPD · +1 SHIELD · +3.75% MOV SPD' }, // 7 shattered bottle — fizzy guard
-    { magnet: 0.3125, spd: 0.05, regen: 1, txt: '+31.25% MAGNET · +5% MOV SPD · +1 HP/s' }, // 8 feather duster — sweeps everything in
+    { rate: 0.15, crit: -0.5, critd: -0.30, txt: '+15% ATK SPD · -50% CRIT · -30% CRIT DMG' }, // 7 shattered bottle — fizzy guard
+    { magnet: 0.30, spd: -0.15, regen: 1, txt: '+30% MAGNET · -15% MOV SPD · +1 HP/s' }, // 8 feather duster — sweeps everything in
   ],
 
   /* ---------------- enemy pacing ---------------- */
@@ -105,7 +115,7 @@ export const CFG = {
     eliteHp: 2,           // elite HP multiplier
     eliteXp: 6,             // elite XP multiplier
     hpBase: 1.0,           // ★ global HP scale — keeps late game fast, not spongy
-    hpRampPerMin: 0.135,     // uncapped HP growth per minute survived (was 0.22)
+    hpRampPerMin: 0.2,     // uncapped HP growth per minute survived (was 0.22)
     dmgBaseMult: 1.65,       // 2.5× enemy damage from the start
     dmgRampPerMin: 0.08,     // uncapped +10% damage multiplier per minute
     spdRampCap: 0.3,        // speed-ramp ceiling
@@ -118,6 +128,22 @@ export const CFG = {
     bossHpMult: 2.5,          // all boss HP multiplier
   },
 };
+
+/* ---------------- armor diminishing returns ----------------
+   Converts raw accumulated armor percentage points — stored as ratios
+   (0.06 per Newspaper Jacket 日報勞累 stack, 0.075 from the Folding
+   Stool 摺凳 gear bonus) — into EFFECTIVE damage reduction via a
+   hyperbolic curve: reduction = maxReduction × raw / (raw + halfPoint).
+   Every stack still helps, yet the total asymptotically approaches
+   maxReduction and can never reach 100%. halfPoint raw points buy
+   exactly half of the ceiling. Normalizes 0 / negative / NaN input
+   to a flat 0 — no division-by-zero, no armor-fueled enemy healing. */
+export function getEffectiveArmor(rawArmorRatio) {
+  const rawPct = (Number(rawArmorRatio) || 0) * 100;
+  if (rawPct <= 0) return 0;
+  const { maxReduction, halfPoint } = CFG.armor;
+  return maxReduction * (rawPct / (rawPct + halfPoint));
+}
 
 /* Weighted random pick: rarity weights × uniform jitter inside
    [lo, hi]. Returns null on an empty pool. */

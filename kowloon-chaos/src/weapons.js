@@ -528,7 +528,8 @@ export const W = {
         const ix = pl.x + pose.sx, iy = pl.y - 6 + pose.sy;
         const ao2 = primaryAoeM(gg, 5);
         A.sfx('stoolslam');
-        gg.cam.addShake(8); gg.cam.addPunch(0.045);
+        // primary swing: impact juice stays VFX-only — camera shake is
+        // reserved for weapon SKILL impacts + player damage taken
         gg.hitstop = Math.max(gg.hitstop, 0.03);
         Particles.dust(ix, iy, 7);
         Particles.crack(ix, iy, ff.seed, ff.r * 0.55);
@@ -1120,7 +1121,7 @@ export const W = {
       }
       pr.alive = false;
     } else if (pr.kind === 'chair') {
-      A.sfx('clang'); G.cam.addShake(10); G.cam.addPunch(0.06);
+      A.sfx('clang'); G.cam.addShake(10); G.cam.addPunch(0.06); // chair meteor — skill impact, shake allowed
       const ao = aoeM(G), cr = 196 * ao; // ★ bigger chair meteor
       Particles.ring(pr.x, pr.y, '#e8e2d2', cr, 10);
       Particles.ring(pr.x, pr.y, '#ff4d5e', cr * 0.69, 6);

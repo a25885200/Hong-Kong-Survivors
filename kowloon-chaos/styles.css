@@ -323,6 +323,7 @@ canvas{display:block}
 .card .cn{font-size:15px;color:#8a5a20;font-weight:600;margin:1px 0 8px}
 .card p{font-size:13.5px;line-height:1.35;color:#3d3355}
 .card p b{color:var(--red);background:rgba(255,196,0,.4);border-radius:5px;padding:0 4px}
+.card p small{display:block;margin-top:5px;font-size:11px;line-height:1.3;opacity:.72}
 .card .keyhint{
   position:absolute;top:-13px;left:50%;transform:translateX(-50%);
   background:var(--ink);color:var(--cream);font-size:11px;font-weight:700;
@@ -467,6 +468,8 @@ canvas{display:block}
 .sp-ic{width:20px;height:20px;flex:0 0 20px}
 .sp-k{flex:1;font-size:10.5px;font-weight:600;letter-spacing:1.2px;color:rgba(253,246,227,.62);text-shadow:0 1.5px 0 rgba(0,0,0,.6)}
 .sp-v{font-size:12.5px;font-weight:700;color:var(--teal);text-shadow:0 0 8px rgba(0,229,255,.35),0 1.5px 0 var(--ink)}
+.sp-val{display:flex;flex-direction:column;align-items:flex-end;line-height:1.2}
+.sp-sub{font-size:8px;font-weight:600;letter-spacing:.3px;opacity:.66;text-shadow:none;white-space:nowrap}
 /* collapsed → little neon chip */
 #stats-panel.collapsed{width:auto;padding:24px 14px 12px}
 #stats-panel.collapsed #stats-rows{display:none}

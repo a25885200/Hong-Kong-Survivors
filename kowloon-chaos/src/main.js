@@ -3,7 +3,7 @@
    fixed-timestep loop, draw orchestration.
    ============================================================ */
 import { TAU, clamp, lerp, rand, randi, pick, dist, dist2, angDiff, Input, Camera, ARENA, getViewBounds, inView, makeSpring, springStep, springKick } from './engine.js';
-import { CFG, weightedPick } from './config.js';
+import { CFG, weightedPick, getEffectiveArmor } from './config.js';
 import A from './audio.js';
 import { Particles } from './particles.js';
 import R, { drawShadow, makeCloth, updateCloth, drawPlayer, drawPickup, genProps } from './renderer.js';
@@ -97,7 +97,12 @@ function hurtPlayer(dmg, fromEnemy = false) {
   const p = G.player;
   if (p.iframe > 0 || p.dashT > 0 || p.launchT > 0) return;
   if (fromEnemy) dmg *= CFG.enemy.dmgBaseMult * (1 + G.time / 60 * CFG.enemy.dmgRampPerMin);
-  dmg *= Math.max(0, 1 - (G.stats.armor || 0)); // armor cannot heal enemies
+  /* Unified mitigation: every incoming hit — enemy melee, projectiles,
+     AoE fields and boss attacks alike — funnels through here, so the raw
+     armor pool (Newspaper Jacket stacks + Folding Stool gear bonus) runs
+     through the hyperbolic curve once and only once. Capped asymptotically
+     at CFG.armor.maxReduction, so armor can never heal enemies. */
+  dmg *= 1 - getEffectiveArmor(G.stats.armor);
   p.iframe = 0.7; p.regenT = 6;
   if (p.shield > 0) {
     p.shield--;
@@ -110,8 +115,8 @@ function hurtPlayer(dmg, fromEnemy = false) {
     p.hp -= dmg;
     A.sfx('hurt');
     Particles.dnum(p.x, p.y - 34, Math.round(dmg), '#ff5c7a', true);
-    G.cam.addShake(7); // the one true camera shake — unshielded HP loss; crits and shield breaks stay VFX-only
-    G.cam.addPunch(0.05);
+    G.cam.addShake(7); // ★ the one true camera shake — screen vibration is reserved for player damage taken
+    G.cam.addPunch(0.05); // zoom punch reserved too — camera motion lives on player damage taken only
     G.hitstop = Math.max(G.hitstop, 0.045); // hit-stop: the player FEELS the hit
     G.flashT = 0.38; G.flashCol = '#ff1744'; // red edge wash
     springKick(p.sq, -8, 8);
@@ -301,7 +306,6 @@ function jackpot() {
   p.hp = Math.min(p.maxHp, p.hp + 30);
   for (const u of pool) u.apply(G);
   A.sfx('chest');
-  G.cam.addShake(10); G.cam.addPunch(0.08);
   Particles.confetti(p.x, p.y - 20, 30);
   Particles.callout(p.x, p.y - 56, 'JACKPOT 利是!', '#ffc400');
 }
@@ -360,7 +364,6 @@ function updatePickups(dt) {
           A.sfx('magnet');
           Particles.callout(p.x, p.y - 44, '吸!, 全部!', '#00e5ff');
           Particles.ring(p.x, p.y, '#00e5ff', 135, 6); // acquisition shockwave
-          G.cam.addShake(3); G.cam.addPunch(0.02);
           break;
         case 'chest': jackpot(); break;
       }
@@ -426,7 +429,6 @@ function applySynergy(g, i) {
     A.sfx('syn');
     Particles.callout(g.player.x, g.player.y - 54, ' Gear Up · ' + w.name + ' ', w.color);
     Particles.ring(g.player.x, g.player.y, w.color, 95, 6);
-    G.cam.addShake(4);
   }
 }
 
@@ -444,7 +446,18 @@ const UPGS = [
   { id: 'regen', icon: 'regen', name: 'Pork Chop Tonic', cn: '叉燒滋補', rarity: 1, desc: '<b>+2 HP/s</b> regeneration — <i>stacks!</i>', apply: g => { g.stats.regen += 2; } },
   { id: 'crit', icon: 'crit', name: 'Lucky Cat Paw', cn: '招財貓爪', rarity: 1, desc: '<b>+4.8%</b> crit chance — <i>stacks!</i>', apply: g => { g.stats.crit += 0.048; } },
   { id: 'critd', icon: 'critp', name: 'Big Uncle Swing', cn: '師兄重手', rarity: 1, desc: '<b>+14.4%</b> crit damage — <i>stacks!</i>', apply: g => { g.stats.critDmg += 0.144; } },
-  { id: 'armor', icon: 'armor', name: 'Newspaper Jacket', cn: '日報勞累', rarity: 1, desc: '<b>+6%</b> damage reduction (armor) — <i>stacks!</i>', apply: g => { g.stats.armor += 0.06; } },
+  { id: 'armor', icon: 'armor', name: 'Newspaper Jacket', cn: '日報勞累', rarity: 1,
+    desc: '<b>+6%</b> armor — <i>stacks!</i> <small>hyperbolic diminishing returns · cap <b>65%</b> damage reduction</small>',
+    /* Live draft preview: current vs. next effective reduction, so the
+       diminishing-returns curve stays transparent while picking cards. */
+    descLive: g => {
+      const cur = getEffectiveArmor(g.stats.armor);
+      const nxt = getEffectiveArmor(g.stats.armor + CFG.armor.perStack);
+      const f = v => (v * 100).toFixed(1);
+      return '<b>+' + Math.round(CFG.armor.perStack * 100) + '%</b> ARMOR (REDUCTION: ' + f(cur) + '% → ' + f(nxt) + '%)' +
+        '<br><small>stacks with diminishing returns · cap <b>65%</b> max reduction</small>';
+    },
+    apply: g => { g.stats.armor += CFG.armor.perStack; } },
   { id: 'cdr', icon: 'hourglass', name: 'Dim Sum Timing', cn: '点心火候', rarity: 1, desc: '<b>−7.2%</b> tactical skill cooldowns — <i>stacks!</i>', apply: g => { g.stats.cdr += 0.072; } },
   { id: 'oc', icon: 'fist', name: 'Overclocked Street God', cn: '強到喊', rarity: 2, desc: '<b>+8%</b> damage AND <b>+8%</b> fire rate — <i>stacks!</i> 勁!', apply: g => { g.stats.dmg += 0.08; g.stats.rate += 0.08; } },
   /* --- new global & conditional stat cards --- */
@@ -532,7 +545,7 @@ function openDraft() {
     // acquisition juice: confetti burst + shout at the player's feet
     const p = G.player;
     Particles.confetti(p.x, p.y - 24, ch.rarity === 2 ? 26 : 12);
-    if (ch.rarity === 2) { A.sfx('chest'); G.cam.addShake(6); G.cam.addPunch(0.05); }
+    if (ch.rarity === 2) A.sfx('chest');
     else A.sfx('syn');
     Particles.callout(p.x, p.y - 58, ch.name, '#ffc400');
     G.levelQueue--;
@@ -869,7 +882,8 @@ addEventListener('keydown', e => {
   }
 });
 
-window.G = G; window.IN = input; window.WR = W; window.EC = E; window.AXP = addXp; // debug handles
+window.G = G; window.IN = input; window.WR = W; window.EC = E; window.AXP = addXp;
+window.UI = UI; window.ARMOR = getEffectiveArmor; // debug handles
 
 let acc = 0, last = performance.now();
 function raf(ts) {

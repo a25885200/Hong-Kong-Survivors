@@ -178,7 +178,6 @@ export function updateDirector(G, dt) {
    and the red wash layer once per call, so a duo's twin entrances chain
    into one dramatic double-take. */
 function bossIntroFx(G, e) {
-  G.cam.addShake(16); G.cam.addPunch(0.09);
   G.flashT = 0.45; G.flashCol = '#ff1744'; // danger wash — royalty has entered the market
   Particles.ring(e.x, e.y, '#ff1744', 160, 10);
   Particles.ring(e.x, e.y, '#ffc400', 100, 6);
@@ -231,7 +230,6 @@ export function applyAilment(G, e, weaponIndex, hitDmg = 0) {
         damageEnemy(G, other, chainDamage, { src: 'shock', ang: Math.atan2(e.y - other.y, e.x - other.x), kb: 0.45 });
         chained++;
       }
-      G.cam.addShake(3);
       A.sfx('zap');
       break;
     }
@@ -268,7 +266,6 @@ export function applyAilment(G, e, weaponIndex, hitDmg = 0) {
     case 'crush': {
       const crushDamage = hitDmg * (0.55 * effect);
       damageEnemy(G, e, crushDamage, { src: 'crush', ang: Math.atan2(G.player.y - e.y, G.player.x - e.x), kb: 1.8, heavy: true });
-      G.cam.addShake(7);
       A.sfx('clang');
       break;
     }
@@ -313,10 +310,7 @@ export function damageEnemy(G, e, dmg, opt = {}) {
     if ((G.hitstopCd || 0) <= 0) { G.hitstopCd = 0.14; G.hitstop = Math.max(G.hitstop, 0.018); }
   }
   if (crit || e.boss) Particles.dnum(e.x + rand(-6, 6), e.y - e.r - 4, Math.round(d), crit ? '#ffd54a' : (opt.src === 'tal' ? '#ffe9a0' : '#fff'), crit);
-  if (crit) { A.sfx('crit'); } else hitSfx('hit'); // crits ping + flash — only damage to the PLAYER shakes the camera
-  if (opt.heavy) {
-    if (opt.src !== 'bottle') G.cam.addPunch(0.05);
-  }
+  if (crit) { A.sfx('crit'); } else hitSfx('hit'); // crits ping + flash — the camera only moves for player damage and weapon-skill impacts
   if (opt.weapon !== undefined) applyAilment(G, e, opt.weapon, d);
   if (e.hp <= 0) killEnemy(G, e, opt);
 }
@@ -328,7 +322,6 @@ function killEnemy(G, e, opt) {
   Particles.smoke(e.x, e.y, e.boss ? 8 : 3);
   if (e.boss) {
     A.sfx('boom');
-    if (opt.src !== 'bottle') { G.cam.addShake(18); G.cam.addPunch(0.12); }
     A.sfx('victory'); // fanfare layered over the boom — the market owes you one
     G.flashT = 0.5; G.flashCol = '#ffc400'; // gold triumph wash
     Particles.callout(e.x, e.y - e.r - 26, 'K.O.!', '#ffc400');
@@ -548,7 +541,6 @@ export function update(G, dt) {
           A.sfx('ding');
           Particles.callout(p.x, p.y - 44, 'DING!', '#00e5ff');
           Particles.ring(p.x, p.y, '#00e5ff', 210, 9);
-          G.cam.addShake(9);
           for (const q of G.enemies) if (q.hp > 0 && dist(q.x, q.y, p.x, p.y) < 265) q.stunT = Math.max(q.stunT, 1.4);
           G.player.wcd[0].s1 = 0; // MTR Express dash refunded — parry → re-dash is THE combo
           Particles.callout(p.x, p.y - 68, 'DASH RESET!', '#ffc400');
@@ -625,7 +617,7 @@ function updateVan(G, e, dt, d) {
       }
       if (e.x <= 70 || e.x >= 3530 || e.y <= 70 || e.y >= 2630 || e.phT <= 0) {
         e.charge = 'rec'; e.phT = 0.9;
-        A.sfx('boom'); G.cam.addShake(12);
+        A.sfx('boom');
         Particles.ring(e.x, e.y + 16, '#ffc400', 120, 8);
         if (phase2) for (let i = 0; i < 4; i++) { const q = ringPos(G); spawnEnemy(G, 'lantern', q.x, q.y); }
       }
@@ -687,7 +679,6 @@ function enemySweepBand(G, e, x, y, rI, rO, lo, hi) {
     e.sweepHit = true;
     G.hurt(e.dmg, true);
     Particles.sparks(p.x, p.y - 6, '#dfe6ee', 4, 220);
-    G.cam.addShake(4);
   }
 }
 
@@ -771,7 +762,7 @@ function updateTeslun(G, e, dt, d) {
       if (e.x <= 70 || e.x >= 3530 || e.y <= 70 || e.y >= 2630 || e.phT <= 0) {
         e.phase = 'rec'; e.phT = 0.7;
         if (e.x <= 70 || e.x >= 3530 || e.y <= 70 || e.y >= 2630) {
-          A.sfx('boom'); G.cam.addShake(9);
+          A.sfx('boom');
           Particles.ring(e.x, e.y + 14, '#9ff4ff', 100, 7);
         }
       }
@@ -874,7 +865,7 @@ function updateBoar(G, e, dt, d) {
       e.aim += angDiff(e.aim, Math.atan2(p.y - e.y, p.x - e.x)) * 2.8 * dt;
       if (Math.random() < dt * 22) Particles.dust(e.x + Math.cos(e.aim) * e.r, e.y + 14, 1);
       e.atkDbg = { kind: 'lane', x: e.x, y: e.y, ang: e.aim, len: 680, w: 36 };
-      if (e.phT <= 0) { e.phase = 'charge'; e.phT = 1.3; A.sfx('dash'); G.cam.addShake(4); }
+      if (e.phT <= 0) { e.phase = 'charge'; e.phT = 1.3; A.sfx('dash'); }
       break;
     }
     case 'charge': {
@@ -894,7 +885,7 @@ function updateBoar(G, e, dt, d) {
       if (e.x <= 70 || e.x >= 3530 || e.y <= 70 || e.y >= 2630 || e.phT <= 0) {
         e.phase = 'rec'; e.phT = 0.75;
         if (e.x <= 70 || e.x >= 3530 || e.y <= 70 || e.y >= 2630) {
-          A.sfx('boom'); G.cam.addShake(8);
+          A.sfx('boom');
           Particles.dust(e.x + Math.cos(e.aim) * e.r, e.y + 12, 6);
           Particles.ring(e.x, e.y + 12, '#c9a06a', 90, 6);
         }
@@ -1033,7 +1024,7 @@ function updateNana(G, e, dt, d) {
   const ph2 = e.hp < e.maxHp * 0.5;
   if (ph2 && !e.ph2Done) {
     e.ph2Done = true;
-    A.sfx('sonich'); G.cam.addShake(8);
+    A.sfx('sonich');
     Particles.ring(e.x, e.y, '#ff2a85', 240, 10);
     for (let i = 0; i < 4; i++) { const q = ringPos(G); spawnEnemy(G, 'lantern', q.x, q.y); }
   }
@@ -1198,7 +1189,7 @@ function updateJacky(G, e, dt, d) {
       e.atkDbg = { kind: 'fly', x: e.x, y: e.y, z: e.z, r: 112 * s };
       if (e.phT <= 0) {
         e.z = 0; e.atkDbg = null;
-        A.sfx('stoolslam'); G.cam.addShake(11); G.cam.addPunch(0.06);
+        A.sfx('stoolslam'); // enemy slam: dust + crack rings carry the impact
         Particles.dust(e.tx, e.ty, 8);
         Particles.crack(e.tx, e.ty, rand(10), 60);
         Particles.ring(e.tx, e.ty, '#ffc400', 112 * s, 9);
