@@ -352,15 +352,150 @@ Jackie stalks and strafes, then chooses attacks based on range and HP:
 
 Below 50% HP, Jackie uses faster recovery and many of the moves have phase-two variants.
 
+## Ordered Boss Rotation & Super Bosses
+
+`updateDirector` no longer picks milestone bosses at random — the street pays out in a
+**fixed order**, one encounter per `CFG.enemy.bossEvery` seconds:
+
+| Slot | Encounter | Notes |
+| --- | --- | --- |
+| 0 | 紅VAN霸王 Turbo Red Minibus | cycle 1+ evolves |
+| 1 | 点心皇 King of Dim Sum | cycle 1+ evolves |
+| 2 | Happy伯 & 屯門娜娜 Plaza Dance Duo | both members share one mod roll |
+| 3 | Jackie Chan Master of Kung Fu | cycle 1+ evolves |
+| 4 | **Super Boss** | rotates 10號波 → 賊王 → 誠哥 → 陳浩南 |
+
+Every 5-encounter cycle (`floor(bossCount / 5)`) steps the Super Boss slot through
+`CFG.bossRotation.superboss[cycle % 4]`, so the rotation loops cleanly forever and each
+cycle introduces a different legend. Super Bosses enter with the shared super-roar layered
+over their own signature SFX, a colored screen wash and camera shake. HP rides
+`CFG.enemy.superBossHpMult` (2.2×) on top of the usual boss ramp; damage and speed scale
+through `superBossDmgMult` / `superBossSpdMult`.
+
+### Repeat evolution (cycle ≥ 1)
+
+Normal bosses that return in a later cycle receive a **hue/palette shift** plus **1–2 random
+elite modifiers** (`SB.applyRepeatBoss`), shown beneath the Boss Health Bar as HUD chips:
+
+| Palette | Hue |
+| --- | --- |
+| 赤紅狂怒 CRIMSON RAGE | #ff1744 |
+| 霓虹紫電 NEON VIOLET | #b388ff |
+| 黃金超頻 GOLDEN OVERDRIVE | #ffc400 |
+| 劇毒翠玉 TOXIC JADE | #00e676 |
+
+Palettes step through the table offset by rotation slot (`palettes[(cycle−1+slot) % 4]`),
+so one cycle always shows four different hues. The body, ground ring, rim and crown gem all
+re-tint through `bossRgb`. Modifiers:
+
+| Mod | Effect |
+| --- | --- |
+| accelerando TURBO MOVEMENT | ×1.45 speed; phase timers run 55% faster |
+| 分裂彈頭 SPLIT PROJECTILES | rounds burst into two flanking volleys on impact |
+| 流星尾燼 METEOR TRAIL | trailing ember patches while moving |
+| 吸血氣場 VAMPIRIC AURA | heals 1.4%/s within 340px |
+| 萬有引力 GRAVITY PULL | drags the player toward the boss within 560px |
+| 雙生殘影 TWIN CLONE | spawns 1–2 violet shades at 22% HP with a 16s lifetime |
+
+### Ailment resistance
+
+Bosses soak ailments — `applyAilment` scales **chance, duration and effectiveness** before
+the roll (`CFG.enemy.bossResist` 40% normal / `superBossResist` 65% super), NaN-safe
+against debt cards. The HUD paints a shield badge with the soak percentage beside the boss
+HP bar. The thief's 大茶飯護盾 heist shield additionally soaks 28% while any summoned
+gunman lives (`crewShieldOn`).
+
+### 10 號波 — HURRICANE SIGNAL NO. 10
+
+The typhoon itself takes form. Every skill is a 1:1 telegraph: the painted geometry IS the
+hitbox.
+
+- **李氏力場** — a 300px wind dome rises between pole and prey: shoves the player along the
+  gale vector and curves every round crossing it (`updField`).
+- **吹冧棚架** — three bamboo scaffold lanes; six poles crash down in sequence (burst +
+  shockwave each), then green netting bundles remain as physical barriers.
+- **狂風暴雨** — spiral wind-blades stream outward, accelerating (`vacc`); 2 arms, 4 in
+  phase 2.
+- **風眼吸力** — 1.5s pull-in drags the player toward the eye, then a radial gale ring
+  (second delayed ring in phase 2).
+
+### 賊王 葉繼歡 — KING OF THIEVES
+
+- **AK-47 掃射** — a painted laser-sight line IS the next volley's center; 3-round fans
+  (5 in phase 2) sweep ±0.85rad.
+- **Fire in the Hole** — 6–9 bouncing tins with staggered fuses; the dashed red ring is the
+  exact blast radius, detonations chain within 190px.
+- **街頭駁火** — dash-and-shoot repositioning (4 chained dashes in phase 2) stitching
+  ricocheting crossfire, dropping a smoke screen at the start point.
+- **大茶飯護盾** — summons 2–3 masked gunmen (shield holds while any lives) and scatters
+  proximity-armed cash-bag traps.
+
+### 誠哥李+x — SUPERMAN LI KA-SHING
+
+- **我可以隨時做大個市** — a 5×3 / 3×5 candlestick lattice rises around the player in a
+  rolling board; green/red pillars strike on the rise and slam frames.
+- **百佳大減價** — 14 price tags ($9.9 / 半價 / $19.9 / 平!) rain in lobbed arcs, runaway
+  shopping carts charge the flanks, bargain shockwaves ring out.
+- **長和新樓花** — blueprint grids survey the ground, then four 190×150 slabs materialize
+  into a boxing wall with ONE readable escape gap, and detonate.
+- **收租陷阱** — five golden deeds expand toward the player; standing inside accrues rapid
+  rent ticks until you escape.
+
+### 陳浩南 銅鑼灣揸Fit人 — CAUSEWAY BAY BOSS
+
+- **吹雞** — the pincer call: 8–10 古惑仔 land in four compass clusters and close in.
+- **火燒銅鑼灣** — three fire lanes ignite across the neon in sequence, leaving lingering
+  flame patches and neon signposts.
+- **銅鑼灣只有一個浩南** — crescent blade waves curve toward the target; after the 8th
+  crescent, blink teleport + sweep-band dash-slashes with trailing echoes (the painted arc
+  IS the hitbox).
+- **社團龍頭霸氣** — golden-crimson dragon shockwave echoes (×3) and a 3.6s empowerment:
+  +2 crescents per volley at ×1.2 speed.
+
+### Super summon roster
+
+| Type | Role |
+| --- | --- |
+| gunman | masked getaway crew — mid-range strafe, laser-dot wind-up, gold-trimmed AK |
+| bossclone | twin-clone shade — parent art at violet 0.55 alpha, 22% HP pool, weak triple fan, burns out at 16s |
+| gangster | existing 古惑仔 — reused by 吹雞 pincer waves (no new DEFS entry) |
+
+Clones carry `e.cloneOf`: they skip the crown/HP bar, ground rings, off-screen pointers and
+the boss-death fanfare (they loot as elites).
+
 ## Loot and Drops
 
 Regular enemies drop coins. Coin count is clamped to 3–6 based on XP. Elite enemies replace their first coin with a jade pickup.
 
-| Pickup | Base chance per regular kill |
-| --- | --- |
-| Pineapple Bun | 1.4% × drop-rate multiplier |
-| Xiao Long Bao | 1.4% × drop-rate multiplier |
-| Magnet | 1.6% × drop-rate multiplier |
-| Bonus jade | 5% × drop-rate multiplier |
+| Pickup | Base chance per regular kill | Time decay |
+| --- | --- | --- |
+| Pineapple Bun | 1.4% × drop-rate multiplier | ×`nonXpDropMinMult` by spawnFloor |
+| Xiao Long Bao | 1.4% × drop-rate multiplier | ×`nonXpDropMinMult` by spawnFloor |
+| Magnet | 1.6% × drop-rate multiplier | ×`nonXpDropMinMult` by spawnFloor |
+| +1 Card Refresh | 0.3% × drop-rate multiplier | ×`nonXpDropMinMult` by spawnFloor |
+| Bonus jade | 6% × drop-rate multiplier | none — XP exempt |
 
 Regular Pineapple Bun and Xiao Long Bao rolls do not apply to elite enemies.
+
+### Time-scaled utility decay
+
+Bun / Xiao Long Bao / Magnet / Refresh rolls are multiplied by a factor that tapers from ×1 at run start down to
+`CFG.economy.nonXpDropMinMult` (0.25) the moment the spawn interval reaches `CFG.enemy.spawnFloor` (~468s at the
+default 0.0016 ramp), then holds. Coins and jade ride untouched, so late-game density thins the clutter without
+ever taxing the leveling curve. `spawnRampProgress(G)` in `enemies.js` is the single source of the ramp ratio
+(`currentSpawnInterval` feeds the wave director too — one formula, one truth).
+
+### Pickup cap and XP priority
+
+Every world pickup enters through `pushPickup()` — the single entry point. Below `CFG.economy.pickupCap` (320) it
+appends; at the cap it first frees a slot: two XP coins within `CFG.economy.xpMergeR` (150) merge into one
+higher-value coin (total XP conserved exactly), else the oldest non-XP pickup is evicted. Non-XP utility drops
+soft-stop at `pickupCap − xpReserve` (320 − 48 = 272), so coins and jade always keep dedicated headroom — a full
+street of uncollected buns can never starve the XP stream of dying enemies.
+
+### Universal magnet
+
+A Magnet pickup attracts **every live pickup on the field** — coins, jade, Pineapple Buns, Xiao Long Bao,
+red-pocket chests, Refresh badges and stray magnets alike — all riding the same zero-gravity
+`CFG.economy.magnetPull` / `magnetMaxSpd` direct-homing vector into the player. Chests are not herded by the
+passive magnet range, but they grab generously from `CFG.economy.chestGrabR` (200).

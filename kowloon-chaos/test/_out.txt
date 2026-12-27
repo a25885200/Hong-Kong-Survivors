@@ -1,0 +1,58 @@
+base file:///J:/AI/Workspace/Hong%20Kong%20Survivors/kowloon-chaos/src/
+engine ok
+config ok rot={"normal":["bossvan","bossdimsum","duo","bossjacky"],"superboss":["sptyphoon","spthief","spcheung","spnam"]}
+particles ok
+audio ok
+weapons ok
+enemies ok
+superboss ok
+=== rerun with zaps ===
+FAIL  rotation order (12 encounters)  — bossvan,bossdimsum,bossho,bossjacky,sptyphoon,bossvan,bossdimsum,bossho,bossjacky,spthief,bossvan,bossdimsum
+PASS  cycle 0 — no repeat evolution  — [null,null,null,null,null]
+PASS  cycle 1 — every normal boss evolved  — bossvan=crimson/vamp+turbo bossdimsum=violet/turbo+gravity bossho=gold/gravity+turbo bossjacky=jade/split+gravity
+PASS  cycle 1 — four distinct hues  — crimson,violet,gold,jade
+PASS  super boss HP scaled (2.2×)  — sptyphoon maxHp=74798
+PASS  barInfo key/super  — {"key":"bossvan","super":false}
+PASS  superbar name/super  — {"key":"sptyphoon","name":"10 號波 · HURRICANE SIGNAL NO. 10","super":true}
+--- test1 done ---
+FAIL  resist: plain ~100%  — 3/400
+FAIL  resist: normal boss ~60%  — 0/400
+FAIL  resist: super boss ~35%  — 0/400
+PASS  resist: no NaN
+FAIL  resist: debt floor  — dps=0 applied=0
+--- test3 done ---
+PASS  hazard cap ≤150  — len=150
+PASS  crewShield false (no crew)
+PASS  crewShield true
+PASS  crewShield false (crew down)
+--- test4 done ---
+=== fixed tests 1+3 ===
+PASS  rotation order (12 encounters)  — bossvan,bossdimsum,duo,bossjacky,sptyphoon,bossvan,bossdimsum,duo,bossjacky,spthief,bossvan,bossdimsum
+PASS  duo shared mod roll  — vamp / vamp
+--- t1 fixed ---
+PASS  resist: plain ~100%  — 400/400
+PASS  resist: normal boss ~60%  — 225/400
+PASS  resist: super boss ~35%  — 146/400
+PASS  resist: no NaN
+FAIL  resist: debt floor (applied~35%, dps>=0)  — applied=0 maxDps=0
+--- t3 fixed ---
+PASS  resist: debt floor — applied=105/300 (expect ~105) maxDps=0
+=== test2: super boss machines ===
+PASS  sptyphoon  phases=10 skills=4 [吹冧棚架|李氏力場|狂風暴雨|風眼吸力] haz≤6 proj≤46 nan=0 185ms
+PASS  sptyphoon [ph2]  phases=10 skills=4 [李氏力場|風眼吸力|狂風暴雨|吹冧棚架] haz≤3 proj≤108 nan=0 121ms
+PASS  spthief  phases=10 skills=3 [AK-47 掃射|大茶飯護盾|Fire in the Hole] haz≤3 proj≤82 nan=0 108ms
+PASS  spthief [ph2]  phases=10 skills=3 [大茶飯護盾|AK-47 掃射|Fire in the Hole] haz≤7 proj≤113 nan=0 113ms
+PASS  spcheung  phases=8 skills=3 [我可以隨時做大個市|長和新樓花|收租陷阱] haz≤19 proj≤20 nan=0 87ms
+PASS  spcheung [ph2]  phases=8 skills=3 [我可以隨時做大個市|收租陷阱|百佳大減價] haz≤20 proj≤8 nan=0 380ms
+PASS  spnam  phases=10 skills=3 [火燒銅鑼灣|銅鑼灣只有一個浩南|社團龍頭霸氣] haz≤18 proj≤13 nan=0 603ms
+PASS  spnam [ph2]  phases=12 skills=4 [火燒銅鑼灣|銅鑼灣只有一個浩南|社團龍頭霸氣|吹雞] haz≤18 proj≤14 nan=0 518ms
+=== test5: repeat mods + clones ===
+PASS  repeat boss stamped  — violet turbo+vamp
+PASS  twin clone spawned  — roll had no clone (random ok)
+PASS  clone hp pool 22%  — n/a
+PASS  clone burns out  — n/a
+PASS  modTick bounded  — shaz=0
+PASS  forced clone spawn  — clones=1 hp=1100
+PASS  clone fires akround fan
+--- t5 done ---
+PASS  perf ≤4ms/tick (800 foes + superboss)  — 1.789 ms/tick · foes=388 shaz=18 proj=0

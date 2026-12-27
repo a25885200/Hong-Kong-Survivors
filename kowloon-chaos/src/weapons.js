@@ -89,6 +89,13 @@ function consumeHit(pr, e) {
   return false;
 }
 
+/* Hostile barrage kinds that bite the player on CONTACT through the
+   generic channel below — Super Boss volleys (AK tracers, typhoon
+   wind-blades, crescent blade waves, runaway carts). Lob-family kinds
+   (siumai / prop / tag) and grenades resolve through _land / fuse
+   bursts instead, so a contact round never double-dips. */
+const HOSTILE_KINDS = new Set(['akround', 'windblade', 'crescent', 'cart']);
+
 export const WEAPONS = [
   {
     id: 'cleaver', name: '霓虹斬', en: 'NEON CLEAVER', color: '#ff2a85', icon: 'cleaver',
@@ -896,7 +903,7 @@ export const W = {
           e.hp = 0;
           G.kills++;
           Particles.confetti(e.x, e.y, 10);
-          G.pickups.push({ kind: 'coin', x: e.x, y: e.y, vx: rand(-90, 90), vy: rand(-120, 20), seed: rand(10), t: 0, magnet: false, val: CFG.xp.guillCoinVal });
+          E.pushPickup(G, { kind: 'coin', x: e.x, y: e.y, vx: rand(-90, 90), vy: rand(-120, 20), seed: rand(10), t: 0, magnet: false, val: CFG.xp.guillCoinVal });
           p.hp = Math.min(p.maxHp, p.hp + 2);
           Particles.callout(e.x, e.y - e.r - 12, '處決!', '#e53950');
           A.sfx('execute');
@@ -984,15 +991,26 @@ export const W = {
       pr.t += dt;
       if (pr.hitCd > 0) pr.hitCd -= dt;
       if (pr.t >= pr.life) {
-        if (pr.kind === 'siumai' || pr.kind === 'curry' || pr.kind === 'chair' || pr.kind === 'bottle' || pr.kind === 'prop') this._land(G, pr);
+        if (pr.kind === 'siumai' || pr.kind === 'curry' || pr.kind === 'chair' || pr.kind === 'bottle' || pr.kind === 'prop' || pr.kind === 'tag') this._land(G, pr);
         else pr.alive = false;
         continue;
       }
       // lob arc
-      if (pr.kind === 'curry' || pr.kind === 'siumai' || pr.kind === 'chair' || pr.kind === 'bottle' || pr.kind === 'prop') {
+      if (pr.kind === 'curry' || pr.kind === 'siumai' || pr.kind === 'chair' || pr.kind === 'bottle' || pr.kind === 'prop' || pr.kind === 'tag' || pr.kind === 'grenade') {
         pr.z += pr.vz * dt; pr.vz -= pr.g * dt;
         pr.x += pr.vx * dt; pr.y += pr.vy * dt;
         pr.rot += pr.vrot * dt;
+        /* Fragmentation grenade — bouncy tin body, ticking fuse and a
+           red blast-radius ring drawn at the EXACT detonation radius;
+           the fuse expiry fires _grenadeBurst (ring damage + chain). */
+        if (pr.kind === 'grenade') {
+          if (pr.z <= 0 && pr.vz < 0) {
+            pr.z = 0.01; pr.vz = -pr.vz * 0.45; pr.vx *= 0.72; pr.vy *= 0.72;
+            A.sfx('tilehit');
+          }
+          pr.fuseT -= dt;
+          if (pr.fuseT <= 0) { this._grenadeBurst(G, pr); continue; }
+        }
         if (pr.kind === 'bottle') {
           for (const e of G.enemies) {
             if (e.hp > 0 && dist2(pr.x, pr.y, e.x, e.y) < (e.r + pr.r) * (e.r + pr.r)) {
@@ -1036,6 +1054,19 @@ export const W = {
         }
         pr.rot += pr.vrot * dt;
       }
+      /* Boss-barrage kinematics — hurricane wind-blades ACCELERATE
+         outward along their flight (pr.vacc px/s²) and crescent blade
+         waves carry a gentle curve (pr.curve rad/s) so the typhoon
+         spiral and the slash storm bend the way their telegraphs read. */
+      if (pr.vacc) {
+        const sp0 = Math.hypot(pr.vx, pr.vy);
+        if (sp0 > 0.001) { const k = (sp0 + pr.vacc * dt) / sp0; pr.vx *= k; pr.vy *= k; }
+      }
+      if (pr.curve) {
+        const sp0 = Math.hypot(pr.vx, pr.vy);
+        const na = Math.atan2(pr.vy, pr.vx) + pr.curve * dt;
+        pr.vx = Math.cos(na) * sp0; pr.vy = Math.sin(na) * sp0;
+      }
       pr.x += pr.vx * dt; pr.y += pr.vy * dt;
       if (pr.kind !== 'slipper' && pr.kind !== 'gold') pr.rot += pr.vrot * dt;
       // arena wall bounce
@@ -1076,6 +1107,12 @@ export const W = {
             G.hurt(pr.dmg, true);
             Particles.fizz(pr.x, pr.y, 4);
             A.sfx('spit');
+          } else if (HOSTILE_KINDS.has(pr.kind)) {
+            // generic Super Boss barrage — one contact hit, spent round
+            pr.alive = false;
+            G.hurt(pr.dmg, true);
+            Particles.sparks(pr.x, pr.y, pr.kind === 'crescent' ? '#ffe9a0' : '#ffd54a', 4, 220);
+            A.sfx(pr.kind === 'crescent' ? 'slice' : 'hit');
           }
         }
       } else {
@@ -1137,7 +1174,41 @@ export const W = {
     projPool.sweep();
   },
 
+  /* Fragmentation detonation — the blast ring resolves at the grenade's
+     exact position with the EXACT radius its red telegraph ring painted
+     (pr.blastR), then CHAINS: every live grenade inside the blast has
+     its fuse clipped to 0.16s so volleys detonate in staggered waves. */
+  _grenadeBurst(G, pr) {
+    A.sfx('detonate');
+    G.cam.addShake(8);
+    Particles.ring(pr.x, pr.y, '#ff6d1f', pr.blastR, 10);
+    Particles.ring(pr.x, pr.y, '#ffc400', pr.blastR * 0.62, 6);
+    Particles.smoke(pr.x, pr.y, 6, 'rgba(190,120,40,0.5)');
+    Particles.sparks(pr.x, pr.y, '#ffb300', 8, 300);
+    const p = G.player;
+    if (dist(p.x, p.y, pr.x, pr.y) < pr.blastR + p.r && p.dashT <= 0 && p.iframe <= 0) G.hurt(pr.dmg, true);
+    for (const q of projPool.active) {
+      if (q.alive && q !== pr && q.kind === 'grenade' && dist2(q.x, q.y, pr.x, pr.y) < 190 * 190) {
+        q.fuseT = Math.min(q.fuseT, 0.16);
+      }
+    }
+    pr.alive = false;
+  },
+
   _land(G, pr, direct) {
+    /* Split Projectiles (elite repeat-boss modifier) — a landed volley
+       round cracks into two flanking secondary bursts, so split bosses
+       carpet the street instead of single-dipping one impact point. */
+    if (pr.split) {
+      const pp = G.player;
+      const pa = Math.atan2(pr.vy, pr.vx) + Math.PI / 2;
+      for (const s of [-1, 1]) {
+        const sx = pr.x + Math.cos(pa) * 66 * s, sy = pr.y + Math.sin(pa) * 66 * s;
+        Particles.ring(sx, sy, '#ff8ac2', 58, 5);
+        Particles.sparks(sx, sy, '#ff8ac2', 3, 200);
+        if (dist(pp.x, pp.y, sx, sy) < 58 + pp.r && pp.dashT <= 0 && pp.iframe <= 0) G.hurt(pr.dmg * 0.4, true);
+      }
+    }
     if (pr.kind === 'curry') {
       A.sfx('bomb'); G.cam.addShake(11); G.cam.addPunch(0.06);
       const ao = aoeM(G), cr = 238 * ao; // ★ bigger curry blast
@@ -1209,6 +1280,14 @@ export const W = {
       Particles.ring(pr.x, pr.y, '#e8232f', 66, 6);
       const p = G.player;
       if (!direct && dist(p.x, p.y, pr.x, pr.y) < 66 + p.r && p.dashT <= 0 && p.iframe <= 0) G.hurt(pr.dmg, true);
+      pr.alive = false;
+    } else if (pr.kind === 'tag') {
+      // PARKnSHOP price-tag impact — a small discount shockwave
+      A.sfx('tagfall');
+      Particles.ring(pr.x, pr.y, '#ffc400', 74, 6);
+      Particles.paper(pr.x, pr.y, 5);
+      const p = G.player;
+      if (!direct && dist(p.x, p.y, pr.x, pr.y) < 74 + p.r && p.dashT <= 0 && p.iframe <= 0) G.hurt(pr.dmg, true);
       pr.alive = false;
     } else { // siumai
       A.sfx('boom');
@@ -1446,6 +1525,94 @@ export const W = {
           ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
           ctx.fillStyle = pr.face === 1 ? '#ff1744' : '#00a651';
           ctx.beginPath(); ctx.arc(0, 0, 2, 0, TAU); ctx.fill();
+          break;
+        }
+        case 'windblade': {
+          // 10號波 hurricane wind-blade — a curling crescent gust
+          ctx.rotate(pr.rot);
+          ctx.strokeStyle = 'rgba(159,216,255,0.45)'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.arc(0, 0, 12, 0.6, Math.PI * 1.42); ctx.stroke();
+          ctx.strokeStyle = '#eaf6ff'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(0, 0, 12, 0.6, Math.PI * 1.42); ctx.stroke();
+          ctx.fillStyle = 'rgba(234,246,255,0.95)';
+          ctx.beginPath(); ctx.arc(Math.cos(0.6) * 12, Math.sin(0.6) * 12, 2.4, 0, TAU); ctx.fill();
+          break;
+        }
+        case 'akround': {
+          // gold-trimmed AK tracer — hot core with a brass tail
+          ctx.rotate(Math.atan2(pr.vy, pr.vx));
+          ctx.strokeStyle = 'rgba(255,196,0,0.5)'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(-17, 0); ctx.lineTo(-4, 0); ctx.stroke();
+          ctx.fillStyle = '#ffd54a';
+          ctx.beginPath(); ctx.ellipse(0, 0, 6, 2.6, 0, 0, TAU); ctx.fill();
+          ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.stroke();
+          break;
+        }
+        case 'crescent': {
+          // 刀氣 crescent blade wave — wide anime slash arc
+          ctx.rotate(Math.atan2(pr.vy, pr.vx));
+          ctx.strokeStyle = 'rgba(255,233,160,0.45)'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.arc(-13, 0, 23, -1.15, 1.15); ctx.stroke();
+          ctx.strokeStyle = '#fdf6e3'; ctx.lineWidth = 4.5;
+          ctx.beginPath(); ctx.arc(-13, 0, 23, -1.15, 1.15); ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,42,133,0.85)'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(-13, 0, 23, -1.15, 1.15); ctx.stroke();
+          break;
+        }
+        case 'grenade': {
+          /* Fragmentation grenade — the dashed RED RING is the exact
+             blast radius (pr.blastR) the detonation resolves at, blinking
+             faster as the fuse burns down. 1:1 telegraph-to-hitbox. */
+          const fk = clamp(1 - pr.fuseT / pr.fuse, 0, 1);
+          ctx.save();
+          ctx.strokeStyle = `rgba(255,23,68,${0.3 + 0.45 * fk})`;
+          ctx.lineWidth = 2.5 + 2 * fk;
+          ctx.setLineDash([10, 8]); ctx.lineDashOffset = -pr.t * 70;
+          ctx.beginPath(); ctx.arc(0, 0, pr.blastR, 0, TAU); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+          ctx.rotate(pr.rot);
+          ctx.fillStyle = '#3f5a3c';
+          ctx.beginPath(); ctx.ellipse(0, 0, 7, 9, 0, 0, TAU); ctx.fill();
+          ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.stroke();
+          ctx.fillStyle = '#2c3f2a';
+          ctx.beginPath(); ctx.roundRect(-3, -12.5, 6, 5, 2); ctx.fill();
+          ctx.strokeStyle = INK; ctx.lineWidth = 1.6; ctx.stroke();
+          if (Math.sin(pr.t * (14 + fk * 42)) > 0) {
+            ctx.fillStyle = '#ffd54a';
+            ctx.beginPath(); ctx.arc(0, -14, 2.2, 0, TAU); ctx.fill();
+          }
+          break;
+        }
+        case 'tag': {
+          // PARKnSHOP discount tag — yellow-red price ticket
+          ctx.rotate(pr.rot);
+          ctx.fillStyle = '#ffc400';
+          ctx.beginPath(); ctx.moveTo(-11, -7); ctx.lineTo(7, -7); ctx.lineTo(12, 0); ctx.lineTo(7, 7); ctx.lineTo(-11, 7); ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.stroke();
+          ctx.fillStyle = '#e8232f';
+          ctx.beginPath(); ctx.arc(7.5, 0, 2, 0, TAU); ctx.fill();
+          ctx.fillStyle = INK; ctx.font = '700 7.5px Fredoka, "Microsoft JhengHei", sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(pr.txt || '$9.9', -2.5, 0.5);
+          break;
+        }
+        case 'cart': {
+          // runaway shopping cart — wire basket + black wheels
+          ctx.rotate(Math.atan2(pr.vy, pr.vx));
+          ctx.strokeStyle = INK; ctx.lineWidth = 2.4; ctx.lineJoin = 'round';
+          ctx.fillStyle = 'rgba(222,232,240,0.94)';
+          ctx.beginPath(); ctx.moveTo(-12, -9); ctx.lineTo(12, -7); ctx.lineTo(10, 6); ctx.lineTo(-10, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.strokeStyle = '#8fa3b8'; ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(-11, -3); ctx.lineTo(11, -2);
+          ctx.moveTo(-10.5, 1.5); ctx.lineTo(10.5, 2.5);
+          ctx.moveTo(-4, -8); ctx.lineTo(-4, 6);
+          ctx.moveTo(3, -7.5); ctx.lineTo(3, 6);
+          ctx.stroke();
+          ctx.fillStyle = INK;
+          ctx.beginPath(); ctx.arc(-7, 9, 3, 0, TAU); ctx.fill();
+          ctx.beginPath(); ctx.arc(7, 9, 3, 0, TAU); ctx.fill();
           break;
         }
       }
@@ -2154,6 +2321,23 @@ export const W = {
     }
     ctx.lineWidth = 1.4;
 
+    // ---- super boss hazards (G.shaz) — every telegraphed zone, lane
+    //      and ring the Super Boss state machines publish, matched to
+    //      the exact collision geometry their updates resolve ----
+    ctx.strokeStyle = 'rgba(255,180,60,0.8)';
+    ctx.fillStyle = 'rgba(255,180,60,0.10)';
+    for (const hz of (G.shaz || [])) {
+      if (hz.kind === 'field' || hz.kind === 'deed' || hz.kind === 'cashbag' || hz.kind === 'blast' || hz.kind === 'ember' || hz.kind === 'ringz' || hz.kind === 'smoke' || hz.kind === 'candle') {
+        ctx.beginPath(); ctx.arc(hz.x, hz.y, Math.max(1, hz.r || 0), 0, TAU); ctx.stroke();
+      } else if (hz.kind === 'lane' || hz.kind === 'firelane' || hz.kind === 'scaffold') {
+        ctx.save(); ctx.translate(hz.x, hz.y); ctx.rotate(hz.ang || 0);
+        ctx.strokeRect(0, -(hz.w || 0) / 2, hz.len || 0, hz.w || 0);
+        ctx.restore();
+      } else if (hz.kind === 'block') {
+        ctx.strokeRect(hz.x - hz.w / 2, hz.y - hz.h / 2, hz.w, hz.h);
+      }
+    }
+
     // ---- melee primary FX ----
     for (const f of G.primaryFx) {
       const k = clamp(f.t / f.life, 0, 1);
@@ -2271,4 +2455,5 @@ export const W = {
 
 W.projPool = projPool;
 W.spawnProj = spawnProj;
+W.projectiles = () => projPool.active; // live barrage list — Li's Force Field curves rounds through it
 export default W;

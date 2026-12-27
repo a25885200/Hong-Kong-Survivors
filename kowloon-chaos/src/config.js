@@ -20,15 +20,28 @@ export const CFG = {
     coinMin: 3,          // ★ buffed floor — snappier early progression
     coinMax: 6,          // ★ buffed ceiling
     coinXpCap: 6,        // per-coin XP ceiling (boss coins stay chunky)
-    bunRate: 0.014,      // base pineapple-bun drop chance (× dropRate)
-    xiaolongbaoRate: 0.014, // base xiaolongbao drop chance (× dropRate)
+    bunRate: 0.014,      // base pineapple-bun drop chance (× dropRate × time decay)
+    xiaolongbaoRate: 0.014, // base xiaolongbao drop chance (× dropRate × time decay)
     xiaolongbaoDuration: 5,  // healing-over-time duration (s)
     xiaolongbaoRegen: 0.02, // max HP restored per second
-    magnetRate: 0.016,   // base magnet drop chance (× dropRate)
-    jadeRate: 0.06,      // bonus jade roll on normal kills (× dropRate)
-    refreshRate: 0.003,  // ★ extremely rare +1 Card Refresh badge (× dropRate)
+    magnetRate: 0.016,   // base magnet drop chance (× dropRate × time decay)
+    jadeRate: 0.06,      // bonus jade roll on normal kills (× dropRate) — XP, decay-EXEMPT
+    refreshRate: 0.003,  // ★ extremely rare +1 Card Refresh badge (× dropRate × time decay)
+    /* ★ Time-scaled utility decay — bun / xiaolongbao / magnet / refresh
+       rolls taper from ×1 at run start down to ×nonXpDropMinMult the moment
+       the spawn interval reaches enemy.spawnFloor (~468s at the default
+       0.0016 ramp), then hold. XP coins and jade are EXEMPT, so late-game
+       density thins the clutter without ever taxing the leveling curve. */
+    nonXpDropMinMult: 0.25, // floor multiplier for non-XP utility drops at spawnFloor
     bunHeal: 30,         // pineapple-bun heal amount
     pickupCap: 320,      // hard cap on live pickups
+    /* ★ XP headroom at the cap — non-XP utility drops soft-stop at
+       pickupCap − xpReserve, and any pickup that still needs room at the
+       hard cap merges a nearby XP pair (XP conserved) or evicts the oldest
+       non-XP pickup FIRST, so new XP from dying foes is never silently
+       swallowed by a street full of uncollected buns. */
+    xpReserve: 48,       // pickup slots reserved for XP / jade drops
+    xpMergeR: 150,       // same-kill XP coins within this radius consolidate
     coinSfxCd: 0.07,     // coin sfx retrigger throttle (s)
     magnetPull: 2600,    // magnetised pickup acceleration (zero-g pull)
     magnetMaxSpd: 1500,  // magnetised pickup speed cap
@@ -98,8 +111,8 @@ export const CFG = {
     capPerStack: 2,      // cap growth per summon stack
     stoveBeams: 1,       // extra stove turret beams per summon stack
   },
-  xpGain: { perStack: 0.15 },
-  dropRate: { perStack: 0.2 },
+  xpGain: { perStack: 0.2 },
+  dropRate: { perStack: 0.3 },
 
   /* ---------------- weapon → player stat synergies ---------------
      Acquiring (or starting with) a weapon permanently grants its
@@ -127,18 +140,80 @@ export const CFG = {
     eliteChance: 0.1,      // base elite roll
     eliteHp: 2,           // elite HP multiplier
     eliteXp: 6,             // elite XP multiplier
-    hpBase: 1.0,           // ★ global HP scale — keeps late game fast, not spongy
-    hpRampPerMin: 0.25,     // uncapped HP growth per minute survived (was 0.22)
+    hpBase: 0.8,           // ★ global HP scale — keeps late game fast, not spongy
+    hpRampPerMin: 0.20,     // uncapped HP growth per minute survived (was 0.22)
     dmgBaseMult: 1.65,       // 2.5× enemy damage from the start
-    dmgRampPerMin: 0.08,     // uncapped +10% damage multiplier per minute
+    dmgRampPerMin: 0.07,     // uncapped +10% damage multiplier per minute
     spdRampCap: 0.3,        // speed-ramp ceiling
     spawnBase: 1,        // first spawn tick interval (s)
     spawnRamp: 0.0016,      // interval shrink per second
     spawnFloor: 0.25,       // fastest spawn interval (s)
     spawnPer: 95,           // seconds per extra enemy per tick
     bossEvery: 120,         // boss cadence (s)
-    bossHpStep: 3.5,         // HP step per prior boss encounter
-    bossHpMult: 2.5,          // all boss HP multiplier
+    bossHpStep: 3,         // HP step per prior boss encounter
+    bossHpMult: 2.3,          // all boss HP multiplier
+    /* ★ SUPER BOSS escalation tier — every 5th encounter of the rotation
+       is a Super Boss. HP stacks ON TOP of bossHpMult × bossHpStep, so a
+       Super Boss is a genuine 3-4× wall next to a same-count normal boss;
+       damage / speed get their own modest multipliers so the fight reads
+       as heavier, not just longer. */
+    superBossHpMult: 2.2,
+    superBossDmgMult: 1.35,
+    superBossSpdMult: 1.12,
+    /* ---------------- boss ailment resistance ----------------
+       Bosses shave incoming crowd control so they can never be perma-
+       stunned / perma-fearlocked / instant-melted by stacking DoTs —
+       while dedicated ailment builds still land reduced versions.
+       Each entry is the FRACTION of incoming chance / duration /
+       effectiveness removed on the boss tier it guards:
+         bossResist      — every normal boss (40% across the board)
+         superBossResist — Super Bosses only (65% across the board)
+       Applied in enemies.js applyAilment() at the single roll point:
+         chance   ×= (1 − chance)     duration ×= (1 − duration)
+         effect   ×= (1 − effect)     (DoT dps, curse amp, chain amp)
+       The HUD boss bar grows a shield badge whenever a boss carries
+       resistance, so players SEE why their status bars tick down fast. */
+    bossResist: { chance: 0.4, duration: 0.4, effect: 0.4 },
+    superBossResist: { chance: 0.65, duration: 0.65, effect: 0.65 },
+  },
+
+  /* ---------------- ordered boss rotation ----------------
+     Replaces the old random boss table with a deterministic escalation
+     loop — one full cycle is 5 encounters:
+       Boss 1 → Boss 2 → Boss 3 → Boss 4 → Super Boss N
+     The Super Boss slot rotates 1 → 2 → 3 → 4 across cycles and loops
+     cleanly on endless runs (cycle 4 shows Super Boss 1 again, etc.):
+       B1 B2 B3 B4 SB1 | B1 B2 B3 B4 SB2 | B1 B2 B3 B4 SB3 | ...
+     Normal bosses that return in a LATER cycle (loopCount ≥ 1) evolve:
+     a hue/palette shift plus 1-2 random elite modifiers, drawn beneath
+     the Boss Health Bar (see bossRepeat). */
+  bossRotation: {
+    normal: ['bossvan', 'bossdimsum', 'duo', 'bossjacky'],
+    superboss: ['sptyphoon', 'spthief', 'spcheung', 'spnam'],
+  },
+
+  /* ---------------- normal boss repeat evolution ----------------
+     Palette shift for repeat encounters — each cycle the four normal
+     bosses step through the palette table offset by their rotation slot,
+     so one cycle always shows four DIFFERENT hues. Modifiers roll 1-2
+     per repeat encounter (see superboss.js modTick for behavior). */
+  bossRepeat: {
+    palettes: [
+      { id: 'crimson', cn: '赤紅狂怒', en: 'CRIMSON RAGE', col: '#ff1744', rgb: '255,23,68' },
+      { id: 'violet', cn: '霓虹紫電', en: 'NEON VIOLET', col: '#b388ff', rgb: '179,136,255' },
+      { id: 'gold', cn: '黃金超頻', en: 'GOLDEN OVERDRIVE', col: '#ffc400', rgb: '255,196,0' },
+      { id: 'jade', cn: '劇毒翠玉', en: 'TOXIC JADE', col: '#00e676', rgb: '0,230,118' },
+    ],
+    modMin: 1,          // random elite modifiers per repeat encounter (min)
+    modMax: 2,          // ... and (max)
+    modifiers: [
+      { id: 'turbo', cn: 'accelerando', en: 'TURBO MOVEMENT' },
+      { id: 'split', cn: '分裂彈頭', en: 'SPLIT PROJECTILES' },
+      { id: 'meteor', cn: '流星尾燼', en: 'METEOR TRAIL' },
+      { id: 'vamp', cn: '吸血氣場', en: 'VAMPIRIC AURA' },
+      { id: 'gravity', cn: '萬有引力', en: 'GRAVITY PULL' },
+      { id: 'clone', cn: '雙生殘影', en: 'TWIN CLONE' },
+    ],
   },
 };
 

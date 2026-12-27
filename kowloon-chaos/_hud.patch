@@ -1,0 +1,87 @@
+*** Begin Patch
+*** Update File: kowloon-chaos/index.html
+@@
+     <div id="boss-bar" class="hidden">
+       <div id="boss-name">紅VAN霸王</div>
+       <div id="boss-track"><div id="boss-fill"></div></div>
++      <div id="boss-mods" class="hidden"></div>
+     </div>
+*** Update File: kowloon-chaos/src/ui.js
+@@
+-  this.last = { lv: -1, hp: -1, sh: -1, hpMax: 0, time: '', kills: -1, wpn: -1, beltN: -1, boss: -1, s1p: -1, s2p: -1, s1r: null, s2r: null, q1: -1, q2: -1, d1: false, d2: false, pipN: -1, syn: '', hintFade: false, bossIntro: '', sp: {}, edTop: 1, edBot: 1, edLeft: 1, edBoss: 1 };
++  this.last = { lv: -1, hp: -1, sh: -1, hpMax: 0, time: '', kills: -1, wpn: -1, beltN: -1, boss: -1, bossMods: '', s1p: -1, s2p: -1, s1r: null, s2r: null, q1: -1, q2: -1, d1: false, d2: false, pipN: -1, syn: '', hintFade: false, bossIntro: '', sp: {}, edTop: 1, edBot: 1, edLeft: 1, edBoss: 1 };
+@@
+     el.bossBar = $('#boss-bar'); el.bossFill = $('#boss-fill'); el.bossName = $('#boss-name');
++    el.bossMods = $('#boss-mods');
+     el.bossBanner = $('#boss-banner'); el.bbCn = $('#bb-cn'); el.bbEn = $('#bb-en');
+@@
+     if (bi) {
+       el.bossBar.classList.remove('hidden');
+       el.bossBar.dataset.boss = bi.key;
+       if (bi.name !== L.boss) { L.boss = bi.name; el.bossName.textContent = bi.name; }
+       el.bossFill.style.width = clamp(bi.frac * 100, 0, 100) + '%';
++      // repeat-evolution chips — palette + elite modifiers under the bar
++      const modKey = (bi.pal ? bi.pal.id : '') + '#' + (bi.mods ? bi.mods.map(m => m.id).join(',') : '') + (bi.super ? '~S' : '');
++      if (modKey !== L.bossMods) {
++        L.bossMods = modKey;
++        let html = '';
++        if (bi.super) html += '<span class="bm-chip bm-sup"><b>超級首領</b><i>SUPER BOSS</i></span>';
++        if (bi.pal) html += '<span class="bm-chip bm-pal" style="--bmcol:' + bi.pal.col + '"><b>' + bi.pal.cn + '</b><i>' + bi.pal.en + '</i></span>';
++        if (bi.mods) for (const m of bi.mods) html += '<span class="bm-chip"><b>' + m.cn + '</b><i>' + m.en + '</i></span>';
++        el.bossMods.innerHTML = html;
++        el.bossMods.classList.toggle('hidden', !html);
++      }
+     } else {
+       el.bossBar.classList.add('hidden');
+       L.boss = -1;
++      L.bossMods = '';
+     }
+*** Update File: kowloon-chaos/styles.css
+@@
+ #boss-bar[data-boss="bossjacky"] #boss-fill{
+   background:linear-gradient(90deg,#ffc400,#ff6d3a 60%,#ff1744);
+   box-shadow:0 0 14px rgba(255,196,0,.6);
+ }
++/* super boss bar skins — the four legends get their own fire */
++#boss-bar[data-boss="sptyphoon"] #boss-fill{
++  background:linear-gradient(90deg,#9fd8ff,#37c8ff 55%,#0d8ddb);
++  box-shadow:0 0 16px rgba(55,200,255,.7);
++}
++#boss-bar[data-boss="spthief"] #boss-fill{
++  background:linear-gradient(90deg,#ffc400,#ff9100 55%,#b71c1c);
++  box-shadow:0 0 16px rgba(255,196,0,.7);
++}
++#boss-bar[data-boss="spcheung"] #boss-fill{
++  background:linear-gradient(90deg,#00e676,#00bfa5 55%,#ffc400);
++  box-shadow:0 0 16px rgba(0,230,118,.7);
++}
++#boss-bar[data-boss="spnam"] #boss-fill{
++  background:linear-gradient(90deg,#ff2a85,#ff1744 55%,#ffc400);
++  box-shadow:0 0 16px rgba(255,42,133,.7);
++}
++/* repeat-evolution chips — palette + elite modifiers beneath the bar */
++#boss-mods{
++  display:flex;justify-content:center;align-items:flex-start;gap:6px;
++  margin-top:5px;flex-wrap:wrap;pointer-events:none;
++}
++#boss-mods.hidden{display:none}
++.bm-chip{
++  display:flex;flex-direction:column;align-items:center;gap:0;
++  padding:2px 8px 3px;border-radius:8px;
++  background:rgba(13,9,25,.84);
++  border:1.5px solid rgba(253,246,227,.3);
++  box-shadow:0 2px 0 rgba(13,9,25,.6);
++}
++.bm-chip b{
++  font:700 11px "Microsoft JhengHei",Fredoka,sans-serif;
++  color:var(--paper,#fdf6e3);letter-spacing:.5px;line-height:1.15;
++}
++.bm-chip i{
++  font:600 7px Fredoka,sans-serif;font-style:normal;
++  color:rgba(253,246,227,.55);letter-spacing:.8px;line-height:1.1;
++}
++.bm-chip.bm-pal{border-color:var(--bmcol,#ff1744);box-shadow:0 0 10px -2px var(--bmcol,#ff1744)}
++.bm-chip.bm-pal b{color:var(--bmcol,#ff1744)}
++.bm-chip.bm-sup{border-color:#ffc400;box-shadow:0 0 10px -2px rgba(255,196,0,.8)}
++.bm-chip.bm-sup b{color:#ffc400}
+*** End Patch

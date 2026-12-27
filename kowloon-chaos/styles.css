@@ -141,6 +141,48 @@ canvas{display:block}
   background:linear-gradient(90deg,#ffc400,#ff6d3a 60%,#ff1744);
   box-shadow:0 0 14px rgba(255,196,0,.6);
 }
+/* super boss bar skins — the four legends get their own fire */
+#boss-bar[data-boss="sptyphoon"] #boss-fill{
+  background:linear-gradient(90deg,#9fd8ff,#37c8ff 55%,#0d8ddb);
+  box-shadow:0 0 16px rgba(55,200,255,.7);
+}
+#boss-bar[data-boss="spthief"] #boss-fill{
+  background:linear-gradient(90deg,#ffc400,#ff9100 55%,#b71c1c);
+  box-shadow:0 0 16px rgba(255,196,0,.7);
+}
+#boss-bar[data-boss="spcheung"] #boss-fill{
+  background:linear-gradient(90deg,#00e676,#00bfa5 55%,#ffc400);
+  box-shadow:0 0 16px rgba(0,230,118,.7);
+}
+#boss-bar[data-boss="spnam"] #boss-fill{
+  background:linear-gradient(90deg,#ff2a85,#ff1744 55%,#ffc400);
+  box-shadow:0 0 16px rgba(255,42,133,.7);
+}
+/* repeat-evolution chips — palette + elite modifiers beneath the bar */
+#boss-mods{
+  display:flex;justify-content:center;align-items:flex-start;gap:6px;
+  margin-top:5px;flex-wrap:wrap;pointer-events:none;
+}
+#boss-mods.hidden{display:none}
+.bm-chip{
+  display:flex;flex-direction:column;align-items:center;gap:0;
+  padding:2px 8px 3px;border-radius:8px;
+  background:rgba(13,9,25,.84);
+  border:1.5px solid rgba(253,246,227,.3);
+  box-shadow:0 2px 0 rgba(13,9,25,.6);
+}
+.bm-chip b{
+  font:700 11px "Microsoft JhengHei",Fredoka,sans-serif;
+  color:#fdf6e3;letter-spacing:.5px;line-height:1.15;
+}
+.bm-chip i{
+  font:600 7px Fredoka,sans-serif;font-style:normal;
+  color:rgba(253,246,227,.55);letter-spacing:.8px;line-height:1.1;
+}
+.bm-chip.bm-pal{border-color:var(--bmcol,#ff1744);box-shadow:0 0 10px -2px var(--bmcol,#ff1744)}
+.bm-chip.bm-pal b{color:var(--bmcol,#ff1744)}
+.bm-chip.bm-sup{border-color:#ffc400;box-shadow:0 0 10px -2px rgba(255,196,0,.8)}
+.bm-chip.bm-sup b{color:#ffc400}
 
 /* Boss intro banner — slams in under the boss bar, rides --bcol accent */
 #boss-banner{

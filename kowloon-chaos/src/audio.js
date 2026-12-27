@@ -226,6 +226,105 @@ const SFX = {
     tone({ f: 820, f2: 390, type: 'square', dur: 0.07, vol: 0.09 });
     noise({ f0: 1800, f1: 680, dur: 0.09, vol: 0.08 });
   },
+  /* ============================================================
+     SUPER BOSS BANK — one signature per HK legend: typhoon howl,
+     bamboo scaffolding crash, AK spray, grenade chain, stock ticker,
+     mega-sale cart, blueprint hologram, rent-deed seal, knife call,
+     street fire, crescent blade waves and the triad dragon pulse.
+     ============================================================ */
+  /* Super Boss entrance — a deeper, longer roar than bossroar. */
+  superoar() {
+    tone({ f: 70, f2: 30, type: 'sawtooth', dur: 1.35, vol: 0.36 });
+    tone({ f: 105, f2: 44, type: 'square', dur: 1.1, vol: 0.14, delay: 0.06 });
+    noise({ ftype: 'lowpass', f0: 620, f1: 90, dur: 1.2, vol: 0.26 });
+  },
+  /* 10號波 typhoon — rotating gale howl with a debris rattle. */
+  tyrewind() {
+    noise({ f0: 300, f1: 1400, dur: 0.9, vol: 0.17, q: 0.8 });
+    noise({ ftype: 'lowpass', f0: 900, f1: 260, dur: 0.9, vol: 0.12, delay: 0.1 });
+    tone({ f: 84, f2: 168, type: 'sawtooth', dur: 0.85, vol: 0.07 });
+  },
+  /* 風眼吸力 — the storm inhales, then blasts the gale ring outward. */
+  tyreeye() {
+    tone({ f: 620, f2: 90, type: 'sine', dur: 0.55, vol: 0.15 });
+    noise({ f0: 2600, f1: 420, dur: 0.5, vol: 0.12, q: 0.9 });
+    noise({ ftype: 'lowpass', f0: 700, f1: 130, dur: 0.4, vol: 0.2, delay: 0.5 });
+    tone({ f: 120, f2: 40, dur: 0.36, vol: 0.24, delay: 0.5 });
+  },
+  /* 吹冧棚架 — bamboo poles snapping + netting crash. */
+  scaffoldfall() {
+    noise({ f0: 2400, f1: 500, dur: 0.16, vol: 0.2, q: 1.6 });
+    tone({ f: 340, f2: 120, type: 'square', dur: 0.12, vol: 0.1 });
+    noise({ ftype: 'lowpass', f0: 800, f1: 160, dur: 0.34, vol: 0.22, delay: 0.08 });
+    tone({ f: 1800, f2: 700, type: 'square', dur: 0.06, vol: 0.06, delay: 0.14 });
+  },
+  /* AK-47 — dry rifle crack with a brass tail. */
+  akshot() {
+    noise({ f0: 2200, f1: 480, dur: 0.07, vol: 0.16, q: 1.4 });
+    tone({ f: 420, f2: 110, type: 'square', dur: 0.06, vol: 0.1 });
+    tone({ f: 2600, f2: 3400, type: 'square', dur: 0.04, vol: 0.035, delay: 0.02 });
+  },
+  /* 手榴彈 — pin pop / toss whistle. */
+  grenpop() {
+    tone({ f: 900, f2: 1500, type: 'triangle', dur: 0.09, vol: 0.09 });
+    noise({ f0: 3000, f1: 1400, dur: 0.08, vol: 0.07, q: 2 });
+  },
+  /* chain detonation — heavier than the curry bomb, with a rippling tail. */
+  detonate() {
+    noise({ ftype: 'lowpass', f0: 1000, f1: 100, dur: 0.5, vol: 0.34 });
+    tone({ f: 110, f2: 30, dur: 0.44, vol: 0.3 });
+    noise({ f0: 1800, f1: 500, dur: 0.3, vol: 0.1, q: 1.2, delay: 0.06 });
+  },
+  /* 大茶飯護盾 — cash-bag thud + coin shimmer. */
+  cashbag() {
+    tone({ f: 150, f2: 60, dur: 0.16, vol: 0.2 });
+    noise({ ftype: 'lowpass', f0: 700, f1: 180, dur: 0.16, vol: 0.14 });
+    tone({ f: 1900, f2: 2600, type: 'square', dur: 0.07, vol: 0.05, delay: 0.05 });
+  },
+  /* 做大個市 — candlestick ticker blips (rise / crash). */
+  tickup() { tone({ f: 740, f2: 1240, type: 'square', dur: 0.08, vol: 0.09 }); },
+  tickdown() { tone({ f: 900, f2: 320, type: 'square', dur: 0.1, vol: 0.09 }); },
+  /* 百佳大減價 — shopping cart roll rattle. */
+  cartroll() {
+    noise({ f0: 900, f1: 1600, dur: 0.3, vol: 0.1, q: 1.8 });
+    tone({ f: 520, f2: 640, type: 'square', dur: 0.06, vol: 0.05, delay: 0.08 });
+  },
+  /* price tag flutter-impact. */
+  tagfall() { noise({ f0: 3400, f1: 1200, dur: 0.09, vol: 0.09, q: 2 }); tone({ f: 1300, f2: 620, type: 'triangle', dur: 0.07, vol: 0.06 }); },
+  /* 長和新樓花 — blueprint hologram hum + materialize slam. */
+  blueprint() {
+    tone({ f: 220, f2: 440, type: 'sine', dur: 0.5, vol: 0.08 });
+    tone({ f: 660, f2: 880, type: 'sine', dur: 0.45, vol: 0.05, delay: 0.08 });
+    noise({ f0: 4000, f1: 7000, dur: 0.4, vol: 0.035, q: 2.4, delay: 0.1 });
+  },
+  /* 收租陷阱 — golden deed seal stamp. */
+  deedopen() { tone({ f: 392, f2: 196, type: 'triangle', dur: 0.22, vol: 0.14 }); tone({ f: 1180, f2: 1560, type: 'square', dur: 0.08, vol: 0.06, delay: 0.06 }); },
+  /* 吹雞 — knife raised, the boys answer. */
+  kniseraise() {
+    noise({ f0: 2000, f1: 5200, dur: 0.14, vol: 0.15, q: 2.2 });
+    tone({ f: 2400, f2: 1200, type: 'square', dur: 0.1, vol: 0.06 });
+    tone({ f: 130, f2: 52, dur: 0.5, vol: 0.22, delay: 0.12 });
+    noise({ ftype: 'lowpass', f0: 500, f1: 140, dur: 0.45, vol: 0.16, delay: 0.12 });
+  },
+  /* 火燒銅鑼灣 — neon signpost igniter. */
+  flamejet() {
+    noise({ f0: 500, f1: 2200, dur: 0.42, vol: 0.17, q: 0.9 });
+    tone({ f: 90, f2: 180, type: 'sawtooth', dur: 0.4, vol: 0.08 });
+  },
+  /* 刀氣 — wide crescent blade wave. */
+  crescent() {
+    noise({ f0: 1600, f1: 4200, dur: 0.13, vol: 0.15, q: 1.7 });
+    tone({ f: 900, f2: 260, type: 'sawtooth', dur: 0.12, vol: 0.07 });
+  },
+  /* 社團龍頭霸氣 — golden-crimson dragon pulse. */
+  dragonroar() {
+    tone({ f: 160, f2: 48, type: 'sawtooth', dur: 0.8, vol: 0.24 });
+    tone({ f: 320, f2: 96, type: 'square', dur: 0.6, vol: 0.1, delay: 0.05 });
+    noise({ f0: 1400, f1: 320, dur: 0.7, vol: 0.16, q: 1.1 });
+    tone({ f: 60, f2: 26, dur: 0.9, vol: 0.24, delay: 0.1 });
+  },
+  /* teleport blink — dash-slash reposition. */
+  blink() { tone({ f: 1500, f2: 300, type: 'sine', dur: 0.12, vol: 0.1 }); noise({ f0: 5000, f1: 1600, dur: 0.1, vol: 0.06, q: 2 }); },
 };
 function A_clink() { tone({ f: 1500, f2: 1100, type: 'square', dur: 0.06, vol: 0.09 }); }
 

@@ -19,6 +19,7 @@ import { CFG } from './config.js';
 import { Particles } from './particles.js';
 import W from './weapons.js';
 import A from './audio.js';
+import SB from './superboss.js';
 
 const INK = '#120d1d';
 const sfxThrottle = { t: 0 };
@@ -41,11 +42,14 @@ const DEFS = {
   shirtman: { r: 17, hp: 62,  spd: [96, 118],  dmg: 9,  xp: 4, kb: 150 },
   boar:     { r: 24, hp: 145, spd: [76, 92],   dmg: 15, xp: 7, kb: 110, brute: true },
   bossvan:  { r: 64, hp: 2000, spd: 170, dmg: 26, xp: 180, kb: 10, brute: true, boss: true },
-  bossdimsum: { r: 76, hp: 2000, spd: 55, dmg: 9, xp: 295, kb: 10, brute: true, boss: true },
-  bossho:   { r: 56, hp: 1000, spd: 92, dmg: 43, xp: 320, kb: 10, brute: true, boss: true },
+  bossdimsum: { r: 76, hp: 1000, spd: 55, dmg: 9, xp: 295, kb: 10, brute: true, boss: true },
+  bossho:   { r: 56, hp: 1500, spd: 92, dmg: 43, xp: 320, kb: 10, brute: true, boss: true },
   bossnana: { r: 52, hp: 1000, spd: 96, dmg: 32, xp: 310, kb: 10, brute: true, boss: true },
   bossjacky:{ r: 54, hp: 2000, spd: 220, dmg: 78, xp: 760, kb: 10, brute: true, boss: true },
   jiangshi: { r: 15, hp: 70, spd: 150, dmg: 14, xp: 0, kb: 150 },
+  /* --- Super Boss summon roster (spawned by superboss.js) --- */
+  gunman:    { r: 20, hp: 96, spd: [96, 118], dmg: 12, xp: 7, kb: 140 },
+  bossclone: { r: 40, hp: 1, spd: 130, dmg: 30, xp: 90, kb: 10, brute: true, boss: true },
 };
 
 /* ---------------- boss scale & identity ----------------
@@ -68,20 +72,26 @@ export const BOSS_META = {
   duo:        { name: 'Happy伯 & 屯門娜娜', en: 'PLAZA DANCE DUO', col: '#ff2a85', rgb: '255,42,133' },
 };
 
+/* Meta lookup covering both the sprint bosses and the four Super
+   Bosses — the director, the HUD boss bar and the highlight system
+   all resolve identity through this one table. */
+function metaFor(type) { return BOSS_META[type] || SB.SUPER_META[type] || null; }
+
 /* ---------------- spawning ---------------- */
 export function spawnEnemy(G, type, x, y, opts = {}) {
   const EN = CFG.enemy;
-  if (G.enemies.length > EN.cap && !DEFS[type].boss) return null;
-  const d = DEFS[type];
+  const d = DEFS[type] || SB.SUPER_DEFS[type];
+  if (!d) return null;
+  if (G.enemies.length > EN.cap && !d.boss) return null;
   const m = 1 + G.time / 60 * EN.hpRampPerMin;
   const elite = opts.elite || (Math.random() < EN.eliteChance && !d.boss);
   const e = {
     type, x, y, vx: 0, vy: 0, kx: 0, ky: 0,
     r: d.r * (elite ? 1.32 : 1),
-    hp: d.hp * (EN.hpBase || 1) * m * (elite ? EN.eliteHp : 1) * (d.boss ? (EN.bossHpMult || 1) : 1) * (opts.hpMul || 1),
-    maxHp: 0, spd: rand(d.spd[0] || d.spd, d.spd[1] || d.spd) * (1 + Math.min(EN.spdRampCap, G.time / 600 * 0.3)),
-    dmg: d.dmg, xp: d.xp * (elite ? EN.eliteXp : 1),
-    kb: d.kb, shield: !!d.shield, brute: !!d.brute, boss: !!d.boss,
+    hp: d.hp * (EN.hpBase || 1) * m * (elite ? EN.eliteHp : 1) * (d.superBoss ? (EN.superBossHpMult || 1) : d.boss ? (EN.bossHpMult || 1) : 1) * (opts.hpMul || 1),
+    maxHp: 0, spd: rand(d.spd[0] || d.spd, d.spd[1] || d.spd) * (1 + Math.min(EN.spdRampCap, G.time / 600 * 0.3)) * (d.superBoss ? (EN.superBossSpdMult || 1) : 1),
+    dmg: d.dmg * (d.superBoss ? (EN.superBossDmgMult || 1) : 1), xp: d.xp * (elite ? EN.eliteXp : 1),
+    kb: d.kb, shield: !!d.shield, brute: !!d.brute, boss: !!d.boss, superBoss: !!d.superBoss,
     facing: 0, flash: 0, stunT: 0, hitCd: 0, orbCd: 0, dashCd: 0, burnT: 0, cagedT: 0,
     dazeT: 0, slowT: 0, bleedT: 0, bleedDps: 0, bleedAcc: 0, bleedLabelT: 0, calAcc: 0,
     poisonT: 0, poisonDps: 0, poisonAcc: 0, poisonLabelT: 0, fearT: 0, curseT: 0, curseMul: 1,
@@ -90,7 +100,7 @@ export function spawnEnemy(G, type, x, y, opts = {}) {
     atkCd: rand(0.6, 1.4), tickT: 0, sweepHit: false, atkDbg: null,
     /* boss visual scale — 1 for every non-scaled entity; the sprint
        bosses render their design-unit art through this multiplier. */
-    bs: BOSS_DESIGN_R[type] ? d.r / BOSS_DESIGN_R[type] : 1,
+    bs: (BOSS_DESIGN_R[type] || d.designR) ? d.r / (BOSS_DESIGN_R[type] || d.designR) : 1,
   };
   e.maxHp = e.hp;
   G.enemies.push(e);
@@ -125,29 +135,140 @@ function ringPos(G) {
   };
 }
 
+/* ---------------- spawn ramp + pickup drop budget ----------------
+   ONE source of truth for the spawn interval and the late-game loot
+   pacing built on top of it:
+
+   · currentSpawnInterval — the interval the director uses at G.time,
+     walking spawnBase → spawnFloor as the run ages.
+   · spawnRampProgress — normalised ramp progress t ∈ [0,1]: 0 at
+     spawnBase, exactly 1 the instant the interval hits spawnFloor
+     (~468s at the default 0.0016 ramp), pinned thereafter.
+   · nonXpDropMult — the time-scaled multiplier for EVERY non-XP utility
+     drop (bun / xiaolongbao / magnet / refresh): 1 → nonXpDropMinMult
+     as t goes 0 → 1. XP coins and jade ride untouched, so leveling
+     speed never gets penalised while waves intensify.
+
+   Pickup capacity funnels through ONE entry point — pushPickup():
+   · below pickupCap it appends;
+   · AT pickupCap it first frees a slot: merge a nearby XP pair into one
+     higher-value coin (total XP conserved), else evict the oldest non-XP
+     pickup (last resort: oldest XP) — so a full street of uncollected
+     buns can never choke XP coins out of dying enemies;
+   · canSpawnNonXp() soft-gates utility drops at pickupCap − xpReserve,
+     keeping dedicated headroom for the XP stream. */
+
+export function currentSpawnInterval(G) {
+  const EN = CFG.enemy;
+  const time = Number.isFinite(G.time) ? G.time : 0;
+  return clamp(EN.spawnBase - time * EN.spawnRamp, EN.spawnFloor, EN.spawnBase);
+}
+
+export function spawnRampProgress(G) {
+  const EN = CFG.enemy;
+  const span = EN.spawnBase - EN.spawnFloor;
+  if (!(span > 0)) return 0; // degenerate ramp — the interval never shrinks
+  return clamp((EN.spawnBase - currentSpawnInterval(G)) / span, 0, 1);
+}
+
+export function nonXpDropMult(G) {
+  const min = CFG.economy.nonXpDropMinMult;
+  return lerp(1, Number.isFinite(min) ? clamp(min, 0, 1) : 1, spawnRampProgress(G));
+}
+
+export function isXpKind(kind) { return kind === 'coin' || kind === 'jade'; }
+
+/* Merge the first XP pair found within xpMergeR — the survivor keeps its
+   kind and position and absorbs the value, so total XP is conserved
+   exactly while one slot opens up. O(n), early-exit. */
+function mergeNearbyXp(G) {
+  const pk = G.pickups;
+  const R2 = CFG.economy.xpMergeR * CFG.economy.xpMergeR;
+  let last = null;
+  for (let i = 0; i < pk.length; i++) {
+    const q = pk[i];
+    if (!isXpKind(q.kind)) { last = null; continue; }
+    if (last && dist2(last.x, last.y, q.x, q.y) < R2) {
+      last.val = (Number(last.val) || 0) + (Number(q.val) || 0);
+      pk.splice(i, 1);
+      return true;
+    }
+    last = q;
+  }
+  return false;
+}
+
+/* Evict the oldest non-XP pickup (largest accumulated age t); if the
+   street is all XP, evict the oldest XP coin as the final unblock. O(n). */
+function evictOldestNonXp(G) {
+  const pk = G.pickups;
+  let idx = -1, oldest = -1;
+  for (let i = 0; i < pk.length; i++) {
+    const q = pk[i];
+    if (isXpKind(q.kind)) continue;
+    if (q.t > oldest) { oldest = q.t; idx = i; }
+  }
+  if (idx < 0) {
+    for (let i = 0; i < pk.length; i++) {
+      if (pk[i].t > oldest) { oldest = pk[i].t; idx = i; }
+    }
+  }
+  if (idx < 0) return false; // empty field — nothing to evict
+  pk.splice(idx, 1);
+  return true;
+}
+
+/* Guarantee one free slot for an incoming pickup at/over the hard cap. */
+export function reserveXpSlot(G) {
+  if (G.pickups.length < CFG.economy.pickupCap) return true;
+  return mergeNearbyXp(G) || evictOldestNonXp(G);
+}
+
+/* The single loot entry point. Returns false only if the field were empty
+   at cap (impossible in practice) — callers treat it as "full". */
+export function pushPickup(G, pk) {
+  if (G.pickups.length < CFG.economy.pickupCap) { G.pickups.push(pk); return true; }
+  if (!reserveXpSlot(G)) return false;
+  G.pickups.push(pk);
+  return true;
+}
+
+/* Non-XP utility drops soft-stop here so the XP reserve stays usable. */
+export function canSpawnNonXp(G) {
+  const ec = CFG.economy;
+  const reserve = Math.min(Math.max(0, ec.xpReserve || 0), ec.pickupCap);
+  return G.pickups.length < ec.pickupCap - reserve;
+}
+
 export function updateDirector(G, dt) {
   const dir = G.dir;
   const EN = CFG.enemy;
   dir.spawnT -= dt;
   if (dir.spawnT <= 0) {
     const t = G.time;
-    dir.spawnT = clamp(EN.spawnBase - t * EN.spawnRamp, EN.spawnFloor, EN.spawnBase);
+    dir.spawnT = currentSpawnInterval(G);
     const n = 1 + Math.floor(t / EN.spawnPer);
     for (let i = 0; i < n; i++) {
       const pos = ringPos(G);
       spawnEnemy(G, weightedType(G), pos.x + rand(-30, 30), pos.y + rand(-30, 30));
     }
   }
-  /* Milestone boss rotation — every bossEvery seconds, cycling the boss
-     table: 紅VAN霸王 → 点心皇 → Happy伯&屯門娜娜 (duo) → 太極拳 action master. */
+  /* Ordered boss rotation — every bossEvery seconds the street pays out
+     in a FIXED order: 紅VAN霸王 → 点心皇 → Happy伯&屯門娜娜 → 太極拳
+     action master → ONE SUPER BOSS, then the four normal bosses return
+     (cycle 1+) wearing a repeat palette + 1-2 elite modifiers. The
+     Super Boss slot rotates 10號波 → 賊王 → 誠哥 → 陳浩南 across
+     cycles and the whole rotation loops cleanly forever. */
   if (G.time >= dir.nextBoss && !G.boss) {
-    const seq = ['bossvan', 'bossdimsum', 'duo', 'bossjacky'];
-    const kind = seq[dir.bossCount % seq.length];
+    const BR = CFG.bossRotation;
+    const cyc = Math.floor(dir.bossCount / 5);
+    const slot = dir.bossCount % 5;
+    const kind = slot < 4 ? BR.normal[slot] : BR.superboss[cyc % BR.superboss.length];
     const pos = ringPos(G);
     const hpMul = 1 + dir.bossCount * EN.bossHpStep;
     dir.bossCount++; dir.nextBoss += EN.bossEvery;
     if (kind === 'duo') {
-      const dm = BOSS_META.duo;
+      const dm = metaFor('duo');
       // wider duo spacing - the scaled-up bodies must not spawn overlapped
       const ho = spawnEnemy(G, 'bossho', pos.x - 104, pos.y, { hpMul });
       const na = spawnEnemy(G, 'bossnana', pos.x + 104, pos.y, { hpMul });
@@ -158,17 +279,34 @@ export function updateDirector(G, dt) {
         G.bossIntroT = 3.2;
         bossIntroFx(G, ho); bossIntroFx(G, na);
         A.sfx('bossroar');
+        // returning duo evolves together — one shared mod roll
+        if (cyc >= 1) {
+          SB.applyRepeatBoss(G, ho, cyc, slot);
+          SB.applyRepeatBoss(G, na, cyc, slot, ho.mods);
+        }
         sfxThrottle.t -= dt;
         return;
       }
     }
     const e = spawnEnemy(G, kind, pos.x, pos.y, { hpMul });
     if (e) {
-      const m = BOSS_META[kind];
+      const m = metaFor(kind);
       G.boss = e;
       G.bossIntro = { cn: m.name, en: m.en, col: m.col };
       G.bossIntroT = 3.2;
       bossIntroFx(G, e);
+      if (e.superBoss) {
+        // Super Boss entrance — the super-roar over its own signature
+        G.flashCol = m.col;
+        G.cam.addShake(8);
+        A.sfx('superoar');
+        A.sfx(SB.SUPER_DEFS[kind].intro);
+      } else {
+        A.sfx('bossroar');
+      }
+      if (kind === 'spthief') e.crewShield = true; // 大茶飯護盾 flag
+      // cycle 1+ repeat evolution — palette shift + elite modifiers
+      if (cyc >= 1) SB.applyRepeatBoss(G, e, cyc, slot);
     }
   }
   sfxThrottle.t -= dt;
@@ -196,11 +334,14 @@ export function bossBarInfo(G) {
     const hp = Math.max(0, m.a.hp) + Math.max(0, m.b.hp);
     const name = both ? 'Happy伯 & 屯門娜娜 · PLAZA DANCE DUO'
       : m.a.hp > 0 ? 'Happy伯 · FINAL ACT' : '屯門娜娜 · FINAL ACT';
-    return { key: 'duo', name, frac: hp / (m.a.maxHp + m.b.maxHp) };
+    return { key: 'duo', name, frac: hp / (m.a.maxHp + m.b.maxHp), pal: m.a.pal || null, mods: m.a.mods || null, super: false };
   }
 
-  const bm = BOSS_META[b.type];
-  return { key: b.type, name: bm ? bm.name + ' · ' + bm.en : b.type, frac: b.hp / b.maxHp };
+  const bm = metaFor(b.type);
+  return {
+    key: b.type, name: bm ? bm.name + ' · ' + bm.en : b.type, frac: b.hp / b.maxHp,
+    pal: b.pal || null, mods: b.mods || null, super: !!b.superBoss,
+  };
 }
 
 /* ---------------- damage ---------------- */
@@ -213,13 +354,25 @@ export function applyAilment(G, e, weaponIndex, hitDmg = 0) {
   if (!ailment) return;
   const base = WEAPON_BASE_CHANCE[weaponIndex] || 0;
   const bonus = G.stats.ailmentChance || 0;
-  const effectiveChance = clamp(base * (1 + bonus), 0, 1);
-  if (Math.random() > effectiveChance) return;
+  let effectiveChance = clamp(base * (1 + bonus), 0, 1);
 
   /* Debuff / debt cards can push these below zero — floor both so DoT and
      chain ticks never invert into enemy healing. */
-  const effect = Math.max(0, 1 + (G.stats.ailmentEffect || 0));
-  const duration = Math.max(0, 1 + (G.stats.ailmentDuration || 0));
+  let effect = Math.max(0, 1 + (G.stats.ailmentEffect || 0));
+  let duration = Math.max(0, 1 + (G.stats.ailmentDuration || 0));
+
+  /* Ailment resistance — normal bosses soak 40% of chance / duration /
+     effectiveness, Super Bosses 65%. NaN-safe against debt cards. */
+  const R = e.superBoss ? CFG.enemy.superBossResist : e.boss ? CFG.enemy.bossResist : null;
+  if (R) {
+    const rc = Number.isFinite(R.chance) ? clamp(R.chance, 0, 1) : 0;
+    const re = Number.isFinite(R.effect) ? clamp(R.effect, 0, 1) : 0;
+    const rd = Number.isFinite(R.duration) ? clamp(R.duration, 0, 1) : 0;
+    effectiveChance *= 1 - rc;
+    effect *= 1 - re;
+    duration *= 1 - rd;
+  }
+  if (Math.random() > effectiveChance) return;
   switch (ailment) {
     case 'shock': {
       let chained = 0;
@@ -295,6 +448,8 @@ export function damageEnemy(G, e, dmg, opt = {}) {
     A.sfx('clink');
     dmg = d;
   }
+  // 大茶飯護盾 — the heist shield soaks 28% while the crew lives
+  if (e.crewShield && SB.crewShieldOn(e)) d *= 0.72;
   const cc = G.stats.crit !== undefined ? G.stats.crit : 0.1;
   const crit = opt.crit !== undefined ? !!opt.crit : Math.random() < cc;
   // negative critDmg (debt) floors at 0 — crits whiff, they never heal
@@ -323,14 +478,15 @@ function killEnemy(G, e, opt) {
   G.kills++;
   Particles.confetti(e.x, e.y - 6, e.boss ? 26 : (e.elite ? 14 : 7));
   Particles.smoke(e.x, e.y, e.boss ? 8 : 3);
-  if (e.boss) {
+  if (e.boss && !e.cloneOf) { // twin-clone shades loot as elites, not kings
     A.sfx('boom');
     A.sfx('victory'); // fanfare layered over the boom — the market owes you one
     G.flashT = 0.5; G.flashCol = '#ffc400'; // gold triumph wash
     Particles.callout(e.x, e.y - e.r - 26, 'K.O.!', '#ffc400');
     dropPickups(G, e, e.xp);
-    // lucky red treasure chest
-    G.pickups.push({ kind: 'chest', x: e.x + rand(-20, 20), y: e.y + rand(-20, 20), vx: 0, vy: 0, seed: rand(10), t: 0, magnet: false });
+    // lucky red treasure chest — boss loot always earns a slot: pushPickup
+    // merges/evicts to make room when the street sits at pickupCap
+    pushPickup(G, { kind: 'chest', x: e.x + rand(-20, 20), y: e.y + rand(-20, 20), vx: 0, vy: 0, seed: rand(10), t: 0, magnet: false });
     /* Duo boss bookkeeping — EACH member drops its own chest, and the
        fight continues until the last one drops: the survivor inherits
        G.boss (and the bar flips to their "FINAL ACT" name) with an
@@ -377,29 +533,43 @@ function killEnemy(G, e, opt) {
   }
 }
 
-function dropPickups(G, e, xp) {
+export function dropPickups(G, e, xp) {
   /* ★ BUFFED coin economy: clamp(round(xp/2), 3, 6) — every kill now
      showers 3-6 coins so early/mid progression feels snappy. Lucky Sweep
-     (dropRate) scales bun / xiaolongbao / magnet / bonus-jade loot probability. */
+     (dropRate) scales bun / xiaolongbao / magnet / bonus-jade loot
+     probability, and the time-scaled utility decay tapers the four
+     non-XP rolls as the spawn ramp approaches spawnFloor. */
   const ec = CFG.economy;
   const dr = (G.stats && G.stats.dropRate) || 1;
-  const n = clamp(Math.round(xp / ec.coinDiv), ec.coinMin, ec.coinMax);
+  /* XP-value guard — elite ×6 / boss chunks must never feed NaN, 0 or
+     negative XP into a coin (late-game HP/XP scaling stays finite). */
+  const xpVal = Number.isFinite(xp) && xp > 0 ? xp : 1;
+  const n = clamp(Math.round(xpVal / Math.max(1, ec.coinDiv)), ec.coinMin, ec.coinMax);
   for (let i = 0; i < n; i++) {
-    if (G.pickups.length > ec.pickupCap) break;
-    G.pickups.push({
-      kind: e.elite && i === 0 ? 'jade' : 'coin',
+    const jade = e.elite && i === 0;
+    const val = jade ? CFG.xp.jadeVal : Math.max(1, Math.min(ec.coinXpCap, Math.round(xpVal / n)));
+    /* pushPickup, not a raw push: at pickupCap a merge/evict frees a slot
+       instead of silently dropping the kill's XP stream. */
+    if (!pushPickup(G, {
+      kind: jade ? 'jade' : 'coin',
       x: e.x, y: e.y, vx: rand(-130, 130), vy: rand(-160, 40),
-      seed: rand(10), t: 0, magnet: false,
-      val: e.elite && i === 0 ? CFG.xp.jadeVal : Math.max(1, Math.min(ec.coinXpCap, Math.round(xp / n))),
-    });
+      seed: rand(10), t: 0, magnet: false, val,
+    })) break;
   }
-  if (!e.elite && Math.random() < ec.bunRate * dr) G.pickups.push({ kind: 'bun', x: e.x + rand(-14, 14), y: e.y + rand(-14, 14), vx: 0, vy: 0, seed: rand(10), t: 0, magnet: false });
-  if (!e.elite && Math.random() < ec.xiaolongbaoRate * dr) G.pickups.push({ kind: 'xiaolongbao', x: e.x + rand(-14, 14), y: e.y + rand(-14, 14), vx: 0, vy: 0, seed: rand(10), t: 0, magnet: false });
-  if (!e.elite && Math.random() < ec.magnetRate * dr) G.pickups.push({ kind: 'magnet', x: e.x, y: e.y, vx: 0, vy: 0, seed: rand(10), t: 0, magnet: false });
-  if (!e.elite && Math.random() < ec.jadeRate * dr) G.pickups.push({ kind: 'jade', x: e.x + rand(-10, 10), y: e.y + rand(-10, 10), vx: rand(-80, 80), vy: rand(-100, 20), seed: rand(10), t: 0, magnet: false, val: CFG.xp.jadeVal });
+  /* ★ Time-scaled utility decay — bun / xiaolongbao / magnet / refresh
+     taper toward nonXpDropMinMult as the spawn interval walks down to
+     spawnFloor; canSpawnNonXp() keeps the XP reserve clear so the
+     clutter they leave behind can never crowd out coins or jade. */
+  const util = nonXpDropMult(G);
+  const room = canSpawnNonXp(G);
+  if (room && !e.elite && Math.random() < ec.bunRate * dr * util) pushPickup(G, { kind: 'bun', x: e.x + rand(-14, 14), y: e.y + rand(-14, 14), vx: 0, vy: 0, seed: rand(10), t: 0, magnet: false });
+  if (room && !e.elite && Math.random() < ec.xiaolongbaoRate * dr * util) pushPickup(G, { kind: 'xiaolongbao', x: e.x + rand(-14, 14), y: e.y + rand(-14, 14), vx: 0, vy: 0, seed: rand(10), t: 0, magnet: false });
+  if (room && !e.elite && Math.random() < ec.magnetRate * dr * util) pushPickup(G, { kind: 'magnet', x: e.x, y: e.y, vx: 0, vy: 0, seed: rand(10), t: 0, magnet: false });
+  // XP jade — exempt from both the decay and the utility soft gate.
+  if (!e.elite && Math.random() < ec.jadeRate * dr) pushPickup(G, { kind: 'jade', x: e.x + rand(-10, 10), y: e.y + rand(-10, 10), vx: rand(-80, 80), vy: rand(-100, 20), seed: rand(10), t: 0, magnet: false, val: CFG.xp.jadeVal });
   /* ★ Extremely rare world drop — the prismatic +1 Card Refresh badge.
-     Scales with Lucky Sweep (dropRate) like every other loot roll. */
-  if (Math.random() < ec.refreshRate * dr) G.pickups.push({ kind: 'refresh', x: e.x + rand(-12, 12), y: e.y + rand(-12, 12), vx: rand(-60, 60), vy: rand(-90, 10), seed: rand(10), t: 0, magnet: false });
+     Scales with Lucky Sweep (dropRate) and the utility decay. */
+  if (room && Math.random() < ec.refreshRate * dr * util) pushPickup(G, { kind: 'refresh', x: e.x + rand(-12, 12), y: e.y + rand(-12, 12), vx: rand(-60, 60), vy: rand(-90, 10), seed: rand(10), t: 0, magnet: false });
 }
 
 /* ---------------- AI update ---------------- */
@@ -485,6 +655,10 @@ export function update(G, dt) {
         : targetFacing;
       const _sp = e.spd; // daze & slow speed multipliers
       e.spd *= (e.dazeT > 0 ? 0.7 : 1) * (e.slowT > 0 ? 0.55 : 1);
+      // repeat-evolution modifiers + turbo phase acceleration
+      if (e.mods && e.mods.length) SB.modTick(G, e, dt);
+      if (e.modTurbo) e.phT -= dt * 0.55;
+      if (e.skillLabelT > 0) e.skillLabelT -= dt;
       switch (e.type) {
         case 'lantern': {
           const j = Math.sin(G.time * 14 + e.seed * 7) * 0.5;
@@ -511,6 +685,10 @@ export function update(G, dt) {
         case 'bossho': updateHo(G, e, dt, d); break;
         case 'bossnana': updateNana(G, e, dt, d); break;
         case 'bossjacky': updateJacky(G, e, dt, d); break;
+        case 'gunman': SB.updateGunman(G, e, dt, d); break;
+        case 'bossclone': SB.updateClone(G, e, dt, d); break;
+        case 'sptyphoon': case 'spthief': case 'spcheung': case 'spnam':
+          SB.updateSuper(G, e, dt, d); break;
       }
       e.spd = _sp;
       e.x += e.vx * dt; e.y += e.vy * dt;
@@ -1313,6 +1491,15 @@ export function drawEnemy(ctx, e, t) {
     case 'bossho': drawHo(ctx, e, t, flash); break;
     case 'bossnana': drawNana(ctx, e, t, flash); break;
     case 'bossjacky': drawJacky(ctx, e, t, flash); break;
+    case 'sptyphoon': case 'spthief': case 'spcheung': case 'spnam':
+      SB.drawSuperBody(ctx, e, t, flash); break;
+    case 'gunman': SB.drawGunman(ctx, e, t, flash); break;
+    case 'bossclone': SB.drawClone(ctx, e, t, flash); break;
+  }
+  // repeat-evolution palette wash — the evolved hue sits over the body
+  if (e.boss && e.pal && !flash) {
+    ctx.save(); ctx.globalAlpha = 0.16; ctx.fillStyle = e.pal.col;
+    ctx.beginPath(); ctx.arc(0, 0, e.r + 3, 0, TAU); ctx.fill(); ctx.restore();
   }
   // unified boss highlight — rim stroke hugging the collision footprint
   if (e.boss) drawBossRim(ctx, e, t);
@@ -1390,12 +1577,14 @@ export function draw(ctx, G, t) {
      boss is off-screen (screen-space pass in main.js).
    Flat strokes and gradients only — zero shadowBlur, 60 FPS safe.
    ============================================================ */
-function bossRgb(e) { return (BOSS_META[e.type] || {}).rgb || '255,23,68'; }
+function bossRgb(e) {
+  return (e.pal && e.pal.rgb) || (BOSS_META[e.type] || {}).rgb || (SB.SUPER_META[e.type] || {}).rgb || '255,23,68';
+}
 
 export function drawBossGroundRings(ctx, G, t) {
   const bounds = getViewBounds(G, 220);
   for (const e of G.enemies) {
-    if (!e.boss || e.hp <= 0) continue;
+    if (!e.boss || e.hp <= 0 || e.cloneOf) continue;
     if (!inView(e.x, e.y, e.r * 1.7 + 32, bounds)) continue;
     drawBossGroundRing(ctx, e, t);
   }
@@ -1465,10 +1654,10 @@ function drawBossRim(ctx, e, t) {
 export function drawBossOverlays(ctx, G, t) {
   const bounds = getViewBounds(G, 260);
   for (const e of G.enemies) {
-    if (!e.boss || e.hp <= 0) continue;
+    if (!e.boss || e.hp <= 0 || e.cloneOf) continue; // shades wear no crown
     if (!inView(e.x, e.y - e.r - 30, e.r + 120, bounds)) continue;
-    const meta = BOSS_META[e.type] || {};
-    const col = meta.col || '#ff1744';
+    const meta = metaFor(e.type) || {};
+    const col = (e.pal && e.pal.col) || meta.col || '#ff1744';
     const bob = Math.sin(t * 3 + e.seed) * 3;
     const cx = e.x, cy = e.y - (e.z || 0) - e.r - 46 + bob;
     ctx.save();
@@ -1499,6 +1688,55 @@ export function drawBossOverlays(ctx, G, t) {
       ctx.beginPath(); ctx.roundRect(bx + 1, by + 1, Math.max(2, bw * frac - 2), 2.4, 2);
       ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fill();
     }
+    // ailment-resistance shield badge — left of the HP bar
+    const R = e.superBoss ? CFG.enemy.superBossResist : e.boss ? CFG.enemy.bossResist : null;
+    if (R && Number.isFinite(R.chance) && R.chance > 0) {
+      ctx.save();
+      ctx.translate(bx - 20, by + bh / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -7); ctx.lineTo(6, -4.5); ctx.lineTo(6, 1.5);
+      ctx.quadraticCurveTo(6, 6, 0, 8); ctx.quadraticCurveTo(-6, 6, -6, 1.5);
+      ctx.lineTo(-6, -4.5); ctx.closePath();
+      ctx.fillStyle = 'rgba(13,9,25,0.88)'; ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.font = '700 7px Fredoka, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(Math.round(R.chance * 100)), 0, 1);
+      ctx.restore();
+    }
+    // 大茶飯護盾 chip — right of the HP bar while the crew lives
+    if (e.crewShield && SB.crewShieldOn(e)) {
+      ctx.save();
+      ctx.translate(bx + bw + 20, by + bh / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -7); ctx.lineTo(6, -4.5); ctx.lineTo(6, 1.5);
+      ctx.quadraticCurveTo(6, 6, 0, 8); ctx.quadraticCurveTo(-6, 6, -6, 1.5);
+      ctx.lineTo(-6, -4.5); ctx.closePath();
+      ctx.fillStyle = 'rgba(255,196,0,0.92)'; ctx.fill();
+      ctx.strokeStyle = INK; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.fillStyle = INK;
+      ctx.font = '700 8px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('護', 0, 0.5);
+      ctx.restore();
+    }
+    // skill callout — the authentic 中文 name of the live skill
+    if (e.skillLabelT > 0 && e.skillLabel) {
+      ctx.save();
+      ctx.globalAlpha = clamp(e.skillLabelT / 0.3, 0, 1);
+      ctx.font = '800 17px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = INK;
+      ctx.strokeText(e.skillLabel, cx, cy - 14);
+      ctx.fillStyle = '#fdf6e3';
+      ctx.fillText(e.skillLabel, cx, cy - 14);
+      ctx.font = '700 10px Fredoka, sans-serif';
+      ctx.strokeText('SKILL', cx, cy - 34);
+      ctx.fillStyle = col;
+      ctx.fillText('SKILL', cx, cy - 34);
+      ctx.restore();
+    }
   }
 }
 
@@ -1522,11 +1760,11 @@ export function drawBossPointers(ctx, G, t) {
   const p = G.player;
   const placed = [];
   for (const e of G.enemies) {
-    if (!e.boss || e.hp <= 0) continue;
+    if (!e.boss || e.hp <= 0 || e.cloneOf) continue;
     const sx = (e.x - cx) * zoom + hw, sy = (e.y - cy) * zoom + hh;
     const lx = (panelOpen && sy > bandTop && sy < bandBot) ? 206 : 96;
     if (sx >= lx && sx <= x1 && sy >= y0 && sy <= y1) continue; // on-screen
-    const meta = BOSS_META[e.type] || {};
+    const meta = metaFor(e.type) || {};
     const ang = Math.atan2(sy - hh, sx - hw);
     // pin on the safe-rect border along the centre→boss ray
     const dx = sx - hw, dy = sy - hh;
@@ -2533,4 +2771,4 @@ export function drawMinion(ctx, m, t) {
   ctx.restore();
 }
 
-export default { spawnEnemy, updateDirector, update, damageEnemy, applyAilment, updateBeams, drawBeams, draw, drawEnemy, drawMinion, bossBarInfo, drawBossGroundRings, drawBossOverlays, drawBossPointers, BOSS_META, DEFS };
+export default { spawnEnemy, updateDirector, update, damageEnemy, applyAilment, updateBeams, drawBeams, draw, drawEnemy, drawMinion, bossBarInfo, drawBossGroundRings, drawBossOverlays, drawBossPointers, BOSS_META, DEFS, pushPickup, reserveXpSlot, canSpawnNonXp, isXpKind, nonXpDropMult, spawnRampProgress, currentSpawnInterval, dropPickups };

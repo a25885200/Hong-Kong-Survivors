@@ -8,6 +8,7 @@ import A from './audio.js';
 import { Particles } from './particles.js';
 import R, { drawShadow, makeCloth, updateCloth, drawPlayer, drawPickup, genProps } from './renderer.js';
 import E from './enemies.js';
+import SB from './superboss.js';
 import W, { WEAPONS, aoeM } from './weapons.js';
 import UI from './ui.js';
 
@@ -25,6 +26,7 @@ const G = {
   primaryFx: [], // live per-weapon melee animation objects (weapons.js choreography bank)
   boss: null, dir: { spawnT: 1.2, nextBoss: 120, bossCount: 0 },
   bossDuo: null, bossIntro: null, bossIntroT: 0,
+  shaz: [], // super-hazard stage — telegraphed zones, lanes, rings & traps
   stats: null, wrate: [1, 1, 1, 1], wlv: [1, 1, 1, 1], wsk: null,
   wbase: null, wsm: null, // per-weapon flat Base Damage · Active Skill Damage Multiplier
   belt: [0], // equipped weapon slots (max 4) — weapon indices into WEAPONS
@@ -67,6 +69,7 @@ function reset() {
   G.puddles.length = 0; G.ebeams.length = 0; G.cages.length = 0;
   G.vortex = null; G.stove = null; G.wall = null; G.boss = null;
   G.bossDuo = null; G.bossIntro = null; G.bossIntroT = 0;
+  G.shaz.length = 0;
   G.stats = {
     lv: 1, dmg: CFG.stats.dmg, rate: CFG.stats.rate, spd: CFG.stats.spd,
     magnet: CFG.stats.magnet, maxShield: CFG.stats.maxShield, regen: CFG.stats.regen,
@@ -351,7 +354,11 @@ function redPocketPayout() {
   addXp(Math.max(15, Math.round(p.xpNext * 0.3)));
   for (let i = 0; i < 10; i++) {
     const a = rand(TAU), d = rand(18, 60);
-    G.pickups.push({
+    /* pushPickup, not a raw push: this runs INSIDE the descending pickup
+       loop (chest grab), and a merge/evict splice below the cursor can only
+       shift a not-yet-processed pickup by one frame of integration — it
+       never skips or duplicates a collect. */
+    E.pushPickup(G, {
       kind: 'coin', x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d,
       vx: Math.cos(a) * rand(120, 260), vy: Math.sin(a) * rand(120, 260) - 60,
       seed: rand(10), t: 0, magnet: false, val: 3,
@@ -432,8 +439,10 @@ function updatePickups(dt) {
       pk.x += pk.vx * dt; pk.y += pk.vy * dt;
     }
     const d = dist(pk.x, pk.y, p.x, p.y);
+    /* Passive magnet range herds loose loot in; chests stay put on the
+       ground (only a Magnet pickup sweeps them) but grab generously. */
     if (!pk.magnet && pk.kind !== 'chest' && d < G.stats.magnet) magnetize(pk);
-    const grab = pk.kind === 'chest' ? 46 : 27;
+    const grab = pk.kind === 'chest' ? CFG.economy.chestGrabR : CFG.economy.grabR;
     if (d < grab) {
       G.pickups.splice(i, 1);
       switch (pk.kind) {
@@ -450,7 +459,12 @@ function updatePickups(dt) {
           Particles.sparks(p.x, p.y - 20, '#fff0cc', 5, 150);
           break;
         case 'magnet':
-          for (const q of G.pickups) if (q.kind === 'coin' || q.kind === 'jade') magnetize(q);
+          /* ★ Universal suction — EVERY live pickup on the field joins the
+             stream: coins, jade, pineapple buns 菠蘿包, xiaolongbao 小籠包,
+             red-pocket chests, refresh badges and stray magnets alike (the
+             grabbed magnet is already spliced above). All of them ride the
+             same zero-g magnetPull / magnetMaxSpd vector into the player. */
+          for (const q of G.pickups) magnetize(q);
           A.sfx('magnet');
           Particles.callout(p.x, p.y - 44, '吸!, 全部!', '#00e5ff');
           Particles.ring(p.x, p.y, '#00e5ff', 135, 6); // acquisition shockwave
@@ -788,6 +802,7 @@ function tick(dt) {
       W.update(G, dt);
       E.update(G, dt);
       E.updateBeams(G, dt);
+      SB.updateHazards(G, dt);
       updateMinions(dt);
       updatePickups(dt);
       Particles.update(G, dt);
@@ -855,6 +870,8 @@ function draw(t) {
 
   // boss ground threat rings — floor paint under every boss body
   E.drawBossGroundRings(ctx, G, t);
+  // super-hazard floor pass — domes, telegraphs, ring fronts, deeds
+  SB.drawGround(ctx, G, t);
 
   // y-sorted entity pass
   const bounds = getViewBounds(G, 128);
@@ -889,6 +906,8 @@ function draw(t) {
 
   E.drawBeams(ctx, G, t);
   W.drawProjectiles(ctx, G);
+  // super-hazard air pass — pillars, towers, poles, flames, smoke
+  SB.drawAir(ctx, G, t);
   Particles.draw(ctx, G, 1);           // air particles, dnums, callouts
   if (G.dbgBoxes) W.drawDebug(ctx, G, t); // F3 — live collision geometry overlay
   ctx.restore();

@@ -39,7 +39,7 @@ export const UI = {
     el.pips = [...document.querySelectorAll('#shield-pips .pip')];
     el.hpWrap = $('#hp-wrap');
     el.timer = $('#timer-txt'); el.kills = $('#kill-txt');
-    el.bossBar = $('#boss-bar'); el.bossFill = $('#boss-fill'); el.bossName = $('#boss-name');
+    el.bossBar = $('#boss-bar'); el.bossFill = $('#boss-fill'); el.bossName = $('#boss-name'); el.bossMods = $('#boss-mods');
     el.bossBanner = $('#boss-banner'); el.bbCn = $('#bb-cn'); el.bbEn = $('#bb-en');
     el.slots = [...document.querySelectorAll('.belt-slot')];
     el.medalCv = $('#medal-canvas'); el.medalName = $('#medal-name');
@@ -68,7 +68,7 @@ export const UI = {
     document.querySelectorAll('#stats-rows .sp-sub').forEach(v => { el.spSub[v.dataset.k] = v; });
     document.querySelectorAll('#stats-rows .sp-ic').forEach(cv => this.paintIcon(cv.dataset.ic, cv.getContext('2d'), 24));
     el.statsTab.addEventListener('click', () => this.toggleStats());
-    this.last = { lv: -1, hp: -1, sh: -1, hpMax: 0, time: '', kills: -1, wpn: -1, beltN: -1, boss: -1, s1p: -1, s2p: -1, s1r: null, s2r: null, q1: -1, q2: -1, d1: false, d2: false, pipN: -1, syn: '', hintFade: false, bossIntro: '', sp: {}, edTop: 1, edBot: 1, edLeft: 1, edBoss: 1 };
+    this.last = { lv: -1, hp: -1, sh: -1, hpMax: 0, time: '', kills: -1, wpn: -1, beltN: -1, boss: -1, bossMods: '', s1p: -1, s2p: -1, s1r: null, s2r: null, q1: -1, q2: -1, d1: false, d2: false, pipN: -1, syn: '', hintFade: false, bossIntro: '', sp: {}, edTop: 1, edBot: 1, edLeft: 1, edBoss: 1 };
 
     // belt slot clicks — slot index 0-3
     el.slots.forEach((s, i) => s.addEventListener('click', () => { if (i < G.belt.length && G.state === 'play') this.hooks.onSwap(i); }));
@@ -249,9 +249,21 @@ export const UI = {
       el.bossBar.dataset.boss = bi.key;
       if (bi.name !== L.boss) { L.boss = bi.name; el.bossName.textContent = bi.name; }
       el.bossFill.style.width = clamp(bi.frac * 100, 0, 100) + '%';
+      // repeat-evolution chips — palette + elite modifiers under the bar
+      const modKey = (bi.pal ? bi.pal.id : '') + '#' + (bi.mods ? bi.mods.map(m => m.id).join(',') : '') + (bi.super ? '~S' : '');
+      if (modKey !== L.bossMods) {
+        L.bossMods = modKey;
+        let html = '';
+        if (bi.super) html += '<span class="bm-chip bm-sup"><b>超級首領</b><i>SUPER BOSS</i></span>';
+        if (bi.pal) html += '<span class="bm-chip bm-pal" style="--bmcol:' + bi.pal.col + '"><b>' + bi.pal.cn + '</b><i>' + bi.pal.en + '</i></span>';
+        if (bi.mods) for (const m of bi.mods) html += '<span class="bm-chip"><b>' + m.cn + '</b><i>' + m.en + '</i></span>';
+        el.bossMods.innerHTML = html;
+        el.bossMods.classList.toggle('hidden', !html);
+      }
     } else {
       el.bossBar.classList.add('hidden');
       L.boss = -1;
+      L.bossMods = '';
     }
     // boss intro banner — DOM-driven (Particles.callout is disabled)
     if (G.bossIntroT > 0 && G.bossIntro) {
