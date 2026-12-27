@@ -49,6 +49,10 @@ export class Input {
     this.wheelDir = 0;
     addEventListener('wheel', e => { this.wheelDir = e.deltaY > 0 ? 1 : -1; }, { passive: true });
     addEventListener('keydown', e => {
+      /* Typing in the arcade name plate (or any text field) must not feed
+         the game input: no preventDefault theft, no phantom hotkeys. */
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       const k = e.key === ' ' ? ' ' : e.key.toLowerCase();
       if (PREVENT.has(k)) e.preventDefault();
       if (!this.keys.has(k)) this.pressedSet.add(k);

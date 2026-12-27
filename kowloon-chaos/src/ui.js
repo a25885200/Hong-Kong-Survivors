@@ -52,6 +52,7 @@ export const UI = {
     el.refreshBtn = $('#btn-refresh');
     el.menu = $('#menu'); el.pause = $('#pause'); el.gameover = $('#gameover'); el.goStats = $('#go-stats');
     el.goBest = $('#go-best'); el.pauseStats = $('#pause-stats'); el.hint = $('#hint');
+    el.goRank = $('#go-rank'); // dead-screen rank badge — LB.badge() drives its content
     // New Weapon Acquired reveal overlay (red pocket celebration)
     el.wpnReveal = $('#wpn-reveal'); el.wrCard = $('#wr-card');
     el.wrIcon = $('#wr-icon'); el.wrName = $('#wr-name'); el.wrEn = $('#wr-en');
@@ -80,6 +81,10 @@ export const UI = {
     $('#btn-retry').addEventListener('click', () => this.hooks.onReturnToMenu());
     $('#btn-pause-restart').addEventListener('click', () => this.hooks.onReturnToMenu());
     $('#btn-resume').addEventListener('click', () => this.hooks.onResume());
+    // Leaderboard modal — start menu and dead screen share one hook
+    const openLb = () => { if (this.hooks.onOpenLeaderboard) this.hooks.onOpenLeaderboard(); };
+    $('#btn-menu-lb').addEventListener('click', openLb);
+    $('#btn-go-lb').addEventListener('click', openLb);
 
     // title-screen starting weapon selector (all 9 kits)
     const tw = $('#title-weapons');
@@ -482,11 +487,13 @@ export const UI = {
       <div><div class="v">${fmtTime(G.time)}</div><div class="k">SURVIVED</div></div>
       <div><div class="v">${G.kills}</div><div class="k">GHOSTS LANTERNNED</div></div>
       <div><div class="v">${kpm}</div><div class="k">KILLS / MIN</div></div>
-      <div><div class="v">${G.stats.lv}</div><div class="k">LEVEL</div></div>`;
+      <div><div class="v">${G.stats.lv}</div><div class="k">LEVEL</div></div>
+      <div><div class="v">${G.bossKills | 0}</div><div class="k">BOSSES DROPPED</div></div>`;
     this.el.goBest.innerHTML = best
       ? (beat && best.time !== cur.time ? '<span class="newbest">NEW BEST!</span> ' : '') +
         `BEST · ${fmtTime(best.time)} · ${best.kills} KILLS · LV ${best.lv}`
       : '';
+    if (this.el.goRank) this.el.goRank.classList.add('hidden'); // LB.badge() re-shows it once the POST resolves
     this.el.gameover.classList.remove('hidden');
   },
   hideGameOver() { this.el.gameover.classList.add('hidden'); },

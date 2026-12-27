@@ -11,6 +11,7 @@ import E from './enemies.js';
 import SB from './superboss.js';
 import W, { WEAPONS, aoeM } from './weapons.js';
 import UI from './ui.js';
+import LB from './leaderboard.js';
 
 const $ = s => document.querySelector(s);
 const canvas = $('#game');
@@ -21,6 +22,7 @@ const STEP = 1 / 60;
 /* ---------------- game state ---------------- */
 const G = {
   state: 'menu', time: 0, kills: 0, hitstop: 0, hitstopCd: 0, dbgBoxes: false, startWpn: 0,
+  bossKills: 0, lastRunId: null, lastRunRank: 0, runSubmitted: false, // leaderboard telemetry + single-submit guard
   player: null, enemies: [], pickups: [], minions: [], puddles: [], ebeams: [], props: [],
   vortex: null, stove: null, wall: null, cages: [], orb: { ang: 0 },
   primaryFx: [], // live per-weapon melee animation objects (weapons.js choreography bank)
@@ -87,6 +89,7 @@ function reset() {
   G.synSet = new Set();                  // weapon indices whose stat synergy is live
   G.belt = [G.startWpn];               // max 4 equipped weapon slots
   G.time = 0; G.kills = 0; G.hitstop = 0; G.hitstopCd = 0; G.levelQueue = 0;
+  G.bossKills = 0; G.lastRunId = null; G.lastRunRank = 0; G.runSubmitted = false; // fresh run, fresh submission
   G.fanN = 0; G.flashT = 0; G.coinCd = 0; // clear run-scoped residue (talisman count, event wash)
   G.cardRefreshes = 0;                  // draft reroll charges (rare world drops)
   G.reveal = null; G.revealQ.length = 0; // clear any live weapon-acquisition showcase
@@ -134,6 +137,7 @@ function hurtPlayer(dmg, fromEnemy = false) {
       Particles.confetti(p.x, p.y, 20);
       A.sfx('boom');
       UI.showGameOver(G);
+      LB.onDeath(G); // fire-and-forget JSON submission — guarded by G.runSubmitted, never blocks the loop
     }
   }
   // Unbreakable Tea-Stall Sit-Down: explosive counter-bash
@@ -971,11 +975,16 @@ R.initGround();
 genProps(G);
 resize(); // viewport first — the camera snap below then centers correctly
 reset();
+LB.init(); // name plate + leaderboard modal (needs the DOM, ready at module eval)
 
 UI.init(G, {
   onStart() {
     // ignore stray automated focus-clicks in the first instants of load
     if (performance.now() - BOOT_T < 900) return;
+    LB.rememberName(LB.currentName()); // capture the name plate before the run
+    // drop keyboard focus so the plate can never eat hotkeys mid-run
+    const ae = document.activeElement;
+    if (ae && ae.blur && ae !== document.body) ae.blur();
     A.unlock(); A.startMusic();
     UI.showMenu(false);
     reset(); // apply the chosen starting weapon to a fresh run
@@ -993,10 +1002,14 @@ UI.init(G, {
   onPickStart(i) { G.startWpn = i; },
   onDraftRefresh() { draftRefresh(); },
   onRevealDismiss() { if (G.reveal) endReveal(); },
+  onOpenLeaderboard() { LB.openModal(); },
 });
 
 addEventListener('keydown', e => {
   if (e.key.toLowerCase() !== 'escape' || e.repeat) return;
+  // a text field owns Escape while typing (e.g. the name plate)
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
   if (G.state === 'play') {
     e.preventDefault();
     G.state = 'paused';
@@ -1009,7 +1022,7 @@ addEventListener('keydown', e => {
 });
 
 window.G = G; window.IN = input; window.WR = W; window.EC = E; window.AXP = addXp;
-window.UI = UI; window.ARMOR = getEffectiveArmor; // debug handles
+window.UI = UI; window.ARMOR = getEffectiveArmor; window.LB = LB; // debug handles
 /* Sprint debug bank — red-pocket pipeline, draft builder and card pool
    exposed for the headless playtest harness. */
 window.KC = {

@@ -479,6 +479,7 @@ function killEnemy(G, e, opt) {
   Particles.confetti(e.x, e.y - 6, e.boss ? 26 : (e.elite ? 14 : 7));
   Particles.smoke(e.x, e.y, e.boss ? 8 : 3);
   if (e.boss && !e.cloneOf) { // twin-clone shades loot as elites, not kings
+    G.bossKills = (G.bossKills || 0) + 1; // leaderboard telemetry — every true king dropped
     A.sfx('boom');
     A.sfx('victory'); // fanfare layered over the boom — the market owes you one
     G.flashT = 0.5; G.flashCol = '#ffc400'; // gold triumph wash

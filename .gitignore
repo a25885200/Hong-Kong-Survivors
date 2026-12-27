@@ -1,2 +1,3 @@
 playtest/
-
+# runtime leaderboard store (server recreates + seeds it on boot)
+kowloon-chaos/data/

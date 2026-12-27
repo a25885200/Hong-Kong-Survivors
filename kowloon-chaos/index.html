@@ -183,7 +183,18 @@
         <div id="title-sub">a night-market survivors brawler</div>
       </div>
       <div id="title-weapons"></div>
+      <!-- diegetic arcade name plate — 255 free-form chars, last name cached in localStorage -->
+      <div id="name-row">
+        <div id="name-label">街霸名冊 <small>PLAYER NAME</small></div>
+        <div id="name-field">
+          <input id="player-name" type="text" maxlength="255" placeholder="無名街霸 · Anonymous Street God"
+            autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"
+            aria-label="Player name, up to 255 characters">
+          <span id="name-count">0 / 255</span>
+        </div>
+      </div>
       <button id="btn-start" class="big-btn">落街開戰！ <small>START</small></button>
+      <button id="btn-menu-lb" class="big-btn alt">英雄榜 <small>LEADERBOARD</small></button>
       <div id="controls-card">
         <div><b>WASD / ↑↓←→</b> move</div>
         <div><b>LMB / RMB</b> active-weapon skills (cursor-aimed)</div>
@@ -210,8 +221,55 @@
     <div class="menu-inner">
       <div id="go-title">唔夠氣…<span>WIPED OUT</span></div>
       <div id="go-stats"></div>
+      <!-- rank badge for the auto-submitted run (SUBMITTING… → RANK #N) -->
+      <div id="go-rank" class="hidden"></div>
       <div id="go-best"></div>
-      <button id="btn-retry" class="big-btn">再開一局 <small>BACK TO START</small></button>
+      <div id="go-actions">
+        <button id="btn-retry" class="big-btn">再開一局 <small>BACK TO START</small></button>
+        <button id="btn-go-lb" class="big-btn alt">英雄榜 <small>LEADERBOARD</small></button>
+      </div>
+    </div>
+  </div>
+  <!-- ============ LEADERBOARD MODAL (start menu + dead screen) ============ -->
+  <div id="lb-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Leaderboard">
+    <div class="lb-backdrop" id="lb-backdrop"></div>
+    <div class="lb-panel">
+      <div id="lb-head">
+        <div id="lb-head-l">
+          <div id="lb-title">英雄榜 <span>HALL OF STREET FAME</span></div>
+          <div id="lb-sub">TOP 100 · RANKED BY SURVIVAL TIME</div>
+        </div>
+        <button id="lb-close" title="Close [ESC]" aria-label="Close leaderboard">✕</button>
+      </div>
+      <div id="lb-body">
+        <div id="lb-loading" class="lb-state hidden">
+          <div class="lb-spin"></div>
+          <div class="lb-state-txt">LOADING 英雄榜…</div>
+        </div>
+        <div id="lb-error" class="lb-state hidden">
+          <div id="lb-err-icon">⚠</div>
+          <div id="lb-err-msg">Could not reach the leaderboard server.</div>
+          <button id="lb-retry" class="refresh-btn">⟳ RETRY</button>
+        </div>
+        <div id="lb-empty" class="lb-state hidden">
+          <div id="lb-empty-icon">🏮</div>
+          <div>NO RUNS ON RECORD — 落街開戰!</div>
+        </div>
+        <div id="lb-table-wrap" class="hidden">
+          <table id="lb-table">
+            <thead><tr>
+              <th class="c-rank">#</th>
+              <th class="c-name">NAME</th>
+              <th class="c-mins">MINS</th>
+              <th class="c-wpn">WEAPONS</th>
+              <th class="c-kills">KILLS</th>
+              <th class="c-lv">LV</th>
+              <th class="c-boss">BOSS</th>
+            </tr></thead>
+            <tbody id="lb-tbody"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </div>
 </div>
