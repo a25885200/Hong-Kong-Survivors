@@ -20,6 +20,7 @@ import { Particles } from './particles.js';
 import W from './weapons.js';
 import A from './audio.js';
 import SB from './superboss.js';
+import ASSETS from './assets/index.js';
 
 const INK = '#120d1d';
 const sfxThrottle = { t: 0 };
@@ -145,16 +146,16 @@ function ringPos(G) {
      spawnBase, exactly 1 the instant the interval hits spawnFloor
      (~468s at the default 0.0016 ramp), pinned thereafter.
    · nonXpDropMult — the time-scaled multiplier for EVERY non-XP utility
-     drop (bun / xiaolongbao / magnet / refresh): 1 → nonXpDropMinMult
+     drop (bun / xiaolongbao / magnet / refresh / shield): 1 → nonXpDropMinMult
      as t goes 0 → 1. XP coins and jade ride untouched, so leveling
      speed never gets penalised while waves intensify.
 
    Pickup capacity funnels through ONE entry point — pushPickup():
    · below pickupCap it appends;
-   · AT pickupCap it first frees a slot: merge a nearby XP pair into one
-     higher-value coin (total XP conserved), else evict the oldest non-XP
-     pickup (last resort: oldest XP) — so a full street of uncollected
-     buns can never choke XP coins out of dying enemies;
+   · AT pickupCap it first merges a nearby XP pair or evicts the oldest
+     non-XP pickup; if only XP remains, XP pickups merge regardless of
+     distance (or the incoming XP joins the sole existing XP pickup);
+     earned XP is never discarded to make room;
    · canSpawnNonXp() soft-gates utility drops at pickupCap − xpReserve,
      keeping dedicated headroom for the XP stream. */
 
@@ -178,6 +179,10 @@ export function nonXpDropMult(G) {
 
 export function isXpKind(kind) { return kind === 'coin' || kind === 'jade'; }
 
+function xpPickupValue(pk) {
+  return Number.isFinite(pk.val) && pk.val > 0 ? pk.val : pk.kind === 'jade' ? CFG.xp.jadeVal : 1;
+}
+
 /* Merge the first XP pair found within xpMergeR — the survivor keeps its
    kind and position and absorbs the value, so total XP is conserved
    exactly while one slot opens up. O(n), early-exit. */
@@ -189,7 +194,7 @@ function mergeNearbyXp(G) {
     const q = pk[i];
     if (!isXpKind(q.kind)) { last = null; continue; }
     if (last && dist2(last.x, last.y, q.x, q.y) < R2) {
-      last.val = (Number(last.val) || 0) + (Number(q.val) || 0);
+      last.val = xpPickupValue(last) + xpPickupValue(q);
       pk.splice(i, 1);
       return true;
     }
@@ -198,8 +203,23 @@ function mergeNearbyXp(G) {
   return false;
 }
 
-/* Evict the oldest non-XP pickup (largest accumulated age t); if the
-   street is all XP, evict the oldest XP coin as the final unblock. O(n). */
+/* Merge any two XP pickups as a last resort when no nearby pair exists.
+   Their positions may differ, but the total XP is preserved. O(n). */
+function mergeAnyXp(G) {
+  const pk = G.pickups;
+  let first = null;
+  for (let i = 0; i < pk.length; i++) {
+    const q = pk[i];
+    if (!isXpKind(q.kind)) continue;
+    if (!first) { first = q; continue; }
+    first.val = xpPickupValue(first) + xpPickupValue(q);
+    pk.splice(i, 1);
+    return true;
+  }
+  return false;
+}
+
+/* Evict the oldest non-XP pickup (largest accumulated age t). O(n). */
 function evictOldestNonXp(G) {
   const pk = G.pickups;
   let idx = -1, oldest = -1;
@@ -207,11 +227,6 @@ function evictOldestNonXp(G) {
     const q = pk[i];
     if (isXpKind(q.kind)) continue;
     if (q.t > oldest) { oldest = q.t; idx = i; }
-  }
-  if (idx < 0) {
-    for (let i = 0; i < pk.length; i++) {
-      if (pk[i].t > oldest) { oldest = pk[i].t; idx = i; }
-    }
   }
   if (idx < 0) return false; // empty field — nothing to evict
   pk.splice(idx, 1);
@@ -221,14 +236,20 @@ function evictOldestNonXp(G) {
 /* Guarantee one free slot for an incoming pickup at/over the hard cap. */
 export function reserveXpSlot(G) {
   if (G.pickups.length < CFG.economy.pickupCap) return true;
-  return mergeNearbyXp(G) || evictOldestNonXp(G);
+  return mergeNearbyXp(G) || evictOldestNonXp(G) || mergeAnyXp(G);
 }
 
-/* The single loot entry point. Returns false only if the field were empty
-   at cap (impossible in practice) — callers treat it as "full". */
+/* The single loot entry point. Non-XP pickups are rejected only when no
+   slot can be freed without discarding the remaining XP. */
 export function pushPickup(G, pk) {
   if (G.pickups.length < CFG.economy.pickupCap) { G.pickups.push(pk); return true; }
-  if (!reserveXpSlot(G)) return false;
+  if (!reserveXpSlot(G)) {
+    if (!isXpKind(pk.kind)) return false;
+    const existingXp = G.pickups.find(q => isXpKind(q.kind));
+    if (!existingXp) return false;
+    existingXp.val = xpPickupValue(existingXp) + xpPickupValue(pk);
+    return true;
+  }
   G.pickups.push(pk);
   return true;
 }
@@ -537,9 +558,9 @@ function killEnemy(G, e, opt) {
 export function dropPickups(G, e, xp) {
   /* ★ BUFFED coin economy: clamp(round(xp/2), 3, 6) — every kill now
      showers 3-6 coins so early/mid progression feels snappy. Lucky Sweep
-     (dropRate) scales bun / xiaolongbao / magnet / bonus-jade loot
-     probability, and the time-scaled utility decay tapers the four
-     non-XP rolls as the spawn ramp approaches spawnFloor. */
+     (dropRate) scales bun / xiaolongbao / magnet / bonus-jade / shield loot
+     probability, and the time-scaled utility decay tapers the non-XP rolls
+     as the spawn ramp approaches spawnFloor. */
   const ec = CFG.economy;
   const dr = (G.stats && G.stats.dropRate) || 1;
   /* XP-value guard — elite ×6 / boss chunks must never feed NaN, 0 or
@@ -549,15 +570,15 @@ export function dropPickups(G, e, xp) {
   for (let i = 0; i < n; i++) {
     const jade = e.elite && i === 0;
     const val = jade ? CFG.xp.jadeVal : Math.max(1, Math.min(ec.coinXpCap, Math.round(xpVal / n)));
-    /* pushPickup, not a raw push: at pickupCap a merge/evict frees a slot
-       instead of silently dropping the kill's XP stream. */
+    /* pushPickup preserves XP by merging at the hard cap; non-XP pickups
+       can be evicted to keep the leveling stream intact. */
     if (!pushPickup(G, {
       kind: jade ? 'jade' : 'coin',
       x: e.x, y: e.y, vx: rand(-130, 130), vy: rand(-160, 40),
       seed: rand(10), t: 0, magnet: false, val,
     })) break;
   }
-  /* ★ Time-scaled utility decay — bun / xiaolongbao / magnet / refresh
+  /* ★ Time-scaled utility decay — bun / xiaolongbao / magnet / refresh / shield
      taper toward nonXpDropMinMult as the spawn interval walks down to
      spawnFloor; canSpawnNonXp() keeps the XP reserve clear so the
      clutter they leave behind can never crowd out coins or jade. */
@@ -571,6 +592,7 @@ export function dropPickups(G, e, xp) {
   /* ★ Extremely rare world drop — the prismatic +1 Card Refresh badge.
      Scales with Lucky Sweep (dropRate) and the utility decay. */
   if (room && Math.random() < ec.refreshRate * dr * util) pushPickup(G, { kind: 'refresh', x: e.x + rand(-12, 12), y: e.y + rand(-12, 12), vx: rand(-60, 60), vy: rand(-90, 10), seed: rand(10), t: 0, magnet: false });
+  if (room && Math.random() < ec.shieldRate * dr * util) pushPickup(G, { kind: 'shield', x: e.x + rand(-12, 12), y: e.y + rand(-12, 12), vx: rand(-60, 60), vy: rand(-90, 10), seed: rand(10), t: 0, magnet: false });
 }
 
 /* ---------------- AI update ---------------- */
@@ -1477,26 +1499,10 @@ export function drawEnemy(ctx, e, t) {
   const flash = e.flash > 0;
   ctx.save();
   ctx.translate(e.x, e.y);
-  switch (e.type) {
-    case 'lantern': drawLantern(ctx, e, t, flash); break;
-    case 'cooker': drawCooker(ctx, e, t, flash); break;
-    case 'golem': drawGolem(ctx, e, t, flash); break;
-    case 'scaffold': drawScaffold(ctx, e, t, flash); break;
-    case 'spirit': drawSpirit(ctx, e, t, flash); break;
-    case 'bossvan': drawVan(ctx, e, t, flash); break;
-    case 'bossdimsum': drawDimsum(ctx, e, t, flash); break;
-    case 'gangster': drawGangster(ctx, e, t, flash); break;
-    case 'teslun': drawTeslun(ctx, e, t, flash); break;
-    case 'shirtman': drawShirtman(ctx, e, t, flash); break;
-    case 'boar': drawBoar(ctx, e, t, flash); break;
-    case 'bossho': drawHo(ctx, e, t, flash); break;
-    case 'bossnana': drawNana(ctx, e, t, flash); break;
-    case 'bossjacky': drawJacky(ctx, e, t, flash); break;
-    case 'sptyphoon': case 'spthief': case 'spcheung': case 'spnam':
-      SB.drawSuperBody(ctx, e, t, flash); break;
-    case 'gunman': SB.drawGunman(ctx, e, t, flash); break;
-    case 'bossclone': SB.drawClone(ctx, e, t, flash); break;
-  }
+  // registry body dispatch — assets/index.js owns every enemy / boss
+  // body; telegraphs and sweep smears ride inside each module so they
+  // stay 1:1 with the e.atkDbg collision geometry.
+  ASSETS.drawEntityBody(ctx, e, t, flash);
   // repeat-evolution palette wash — the evolved hue sits over the body
   if (e.boss && e.pal && !flash) {
     ctx.save(); ctx.globalAlpha = 0.16; ctx.fillStyle = e.pal.col;
@@ -1832,944 +1838,8 @@ export function drawBossPointers(ctx, G, t) {
   }
 }
 
-function inkStroke(ctx, w = 3) { ctx.strokeStyle = INK; ctx.lineWidth = w; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke(); }
-
-function drawLantern(ctx, e, t, flash) {
-  const jit = Math.sin(t * 15 + e.seed * 9) * 0.09;
-  ctx.rotate(jit);
-  drawSh(ctx, 0, e.r + 8, e.r * 0.8);
-  // ghost tail
-  ctx.fillStyle = flash ? '#fff' : 'rgba(255,120,160,0.55)';
-  ctx.beginPath();
-  ctx.moveTo(-9, 8);
-  ctx.quadraticCurveTo(-6, 16 + Math.sin(t * 9 + e.seed) * 3, -9, 22);
-  ctx.quadraticCurveTo(0, 18, 9, 22);
-  ctx.quadraticCurveTo(6, 16 + Math.cos(t * 8 + e.seed) * 3, 9, 8);
-  ctx.closePath(); ctx.fill();
-  // body
-  ctx.fillStyle = flash ? '#fff' : '#ff3d5e';
-  ctx.beginPath(); ctx.ellipse(0, 0, 15, 13, 0, 0, TAU); ctx.fill();
-  inkStroke(ctx, 3);
-  // ribs
-  ctx.strokeStyle = flash ? '#ddd' : 'rgba(160,20,50,0.6)'; ctx.lineWidth = 1.8;
-  for (const yy of [-6, 0, 6]) { ctx.beginPath(); ctx.moveTo(-13.5, yy); ctx.quadraticCurveTo(0, yy + 3, 13.5, yy); ctx.stroke(); }
-  // caps
-  ctx.fillStyle = flash ? '#fff' : '#ffc400';
-  ctx.beginPath(); ctx.roundRect(-7, -17, 14, 5, 2); ctx.fill(); inkStroke(ctx, 2.2);
-  ctx.beginPath(); ctx.roundRect(-6, 11, 12, 4.5, 2); ctx.fill(); inkStroke(ctx, 2.2);
-  // glow + face
-  ctx.fillStyle = 'rgba(255,220,120,0.28)';
-  ctx.beginPath(); ctx.ellipse(0, 0, 11, 9, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = INK;
-  ctx.beginPath(); ctx.arc(-4.5, -1.5, 2, 0, TAU); ctx.arc(4.5, -1.5, 2, 0, TAU); ctx.fill();
-  ctx.strokeStyle = INK; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(-7, -4.5); ctx.lineTo(-2.5, -3); ctx.moveTo(7, -4.5); ctx.lineTo(2.5, -3); ctx.stroke();
-  ctx.beginPath(); ctx.arc(0, 5, 3, 0.15, Math.PI - 0.15); ctx.stroke();
-}
-
-function drawCooker(ctx, e, t, flash) {
-  const hop = Math.max(0, Math.sin(e.hopT));
-  drawSh(ctx, 0, e.r + 7, e.r * 0.85);
-  ctx.translate(0, -hop * 7);
-  ctx.scale(1 + hop * 0.06, 1 - hop * 0.06 + (1 - hop) * 0.08);
-  // body
-  ctx.fillStyle = flash ? '#fff' : '#d7dce6';
-  ctx.beginPath(); ctx.roundRect(-14, -8, 28, 22, 7); ctx.fill(); inkStroke(ctx, 3);
-  ctx.fillStyle = flash ? '#eee' : '#ff1744';
-  ctx.beginPath(); ctx.roundRect(-14, 4, 28, 8, [0, 0, 7, 7]); ctx.fill(); inkStroke(ctx, 2.4);
-  // lid
-  ctx.fillStyle = flash ? '#fff' : '#b8bfce';
-  ctx.beginPath(); ctx.ellipse(0, -8, 13, 5.5, 0, Math.PI, 0); ctx.closePath(); ctx.fill(); inkStroke(ctx, 3);
-  ctx.fillStyle = flash ? '#fff' : '#ff8a3c';
-  ctx.beginPath(); ctx.arc(0, -13, 3.4, 0, TAU); ctx.fill(); inkStroke(ctx, 2.2);
-  // steam
-  ctx.globalAlpha = 0.5 + 0.3 * Math.sin(t * 6 + e.seed);
-  ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(4, -16); ctx.quadraticCurveTo(7, -21, 4, -25); ctx.stroke();
-  ctx.globalAlpha = 1;
-  // angry face
-  ctx.fillStyle = INK;
-  ctx.beginPath(); ctx.arc(-5, 0, 1.9, 0, TAU); ctx.arc(5, 0, 1.9, 0, TAU); ctx.fill();
-  ctx.strokeStyle = INK; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(-8, -3.5); ctx.lineTo(-3, -2); ctx.moveTo(8, -3.5); ctx.lineTo(3, -2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(0, 4.5, 2.6, 0.2, Math.PI - 0.2); ctx.stroke();
-}
-
-function drawGolem(ctx, e, t, flash) {
-  const sl = Math.sin(t * 6 + e.seed);
-  drawSh(ctx, 0, e.r + 10, e.r * 1.05);
-  // legs
-  ctx.fillStyle = flash ? '#fff' : '#5c6273';
-  ctx.beginPath(); ctx.roundRect(-16, 18 + sl, 12, 12, 4); ctx.roundRect(4, 18 - sl, 12, 12, 4); ctx.fill(); inkStroke(ctx, 2.6);
-  // shutter body
-  const gr = ctx.createLinearGradient(0, -e.r, 0, e.r);
-  gr.addColorStop(0, flash ? '#fff' : '#9aa3b8'); gr.addColorStop(1, flash ? '#eee' : '#6b7387');
-  ctx.fillStyle = gr;
-  ctx.beginPath(); ctx.roundRect(-e.r * 0.85, -e.r, e.r * 1.7, e.r * 2, 10); ctx.fill(); inkStroke(ctx, 3.4);
-  // slats
-  ctx.strokeStyle = flash ? '#ddd' : 'rgba(40,44,60,0.55)'; ctx.lineWidth = 2.4;
-  for (let y = -e.r + 10; y < e.r - 4; y += 9) { ctx.beginPath(); ctx.moveTo(-e.r * 0.85 + 3, y); ctx.lineTo(e.r * 0.85 - 3, y); ctx.stroke(); }
-  ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1.6;
-  for (let y = -e.r + 12; y < e.r - 4; y += 9) { ctx.beginPath(); ctx.moveTo(-e.r * 0.85 + 3, y); ctx.lineTo(e.r * 0.85 - 3, y); ctx.stroke(); }
-  // grumpy face plate
-  ctx.fillStyle = flash ? '#fff' : '#39404f';
-  ctx.beginPath(); ctx.roundRect(-15, -e.r + 6, 30, 20, 7); ctx.fill(); inkStroke(ctx, 2.6);
-  ctx.fillStyle = '#ffd54a';
-  ctx.beginPath(); ctx.arc(-6.5, -e.r + 14, 3, 0, TAU); ctx.arc(6.5, -e.r + 14, 3, 0, TAU); ctx.fill();
-  ctx.strokeStyle = INK; ctx.lineWidth = 2.4;
-  ctx.beginPath(); ctx.moveTo(-10, -e.r + 9); ctx.lineTo(-3.5, -e.r + 11.5); ctx.moveTo(10, -e.r + 9); ctx.lineTo(3.5, -e.r + 11.5); ctx.stroke();
-  // shutter shield arm facing player
-  ctx.save(); ctx.rotate(e.facing);
-  ctx.translate(e.r * 0.9, 0);
-  ctx.fillStyle = flash ? '#fff' : '#828a9e';
-  ctx.beginPath(); ctx.roundRect(-6, -e.r * 0.75, 12, e.r * 1.5, 5); ctx.fill(); inkStroke(ctx, 3);
-  ctx.strokeStyle = 'rgba(40,44,60,0.6)'; ctx.lineWidth = 2;
-  for (let y = -e.r * 0.6; y < e.r * 0.66; y += 8) { ctx.beginPath(); ctx.moveTo(-5, y); ctx.lineTo(5, y); ctx.stroke(); }
-  ctx.fillStyle = 'rgba(255,255,255,0.3)';
-  ctx.beginPath(); ctx.roundRect(-4, -e.r * 0.7, 3, e.r * 1.4, 2); ctx.fill();
-  ctx.restore();
-}
-
-function drawScaffold(ctx, e, t, flash) {
-  const sl = Math.sin(t * 4.5 + e.seed);
-  drawSh(ctx, 0, e.r + 12, e.r * 1.1);
-  ctx.translate(0, sl * 2);
-  const R0 = e.r;
-  // bamboo frame body
-  ctx.strokeStyle = flash ? '#fff' : '#a8c66c'; ctx.lineWidth = 8; ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-R0 * 0.7, -R0); ctx.lineTo(-R0 * 0.7, R0);
-  ctx.moveTo(R0 * 0.7, -R0); ctx.lineTo(R0 * 0.7, R0);
-  ctx.moveTo(-R0 * 0.85, -R0 * 0.55); ctx.lineTo(R0 * 0.85, -R0 * 0.55);
-  ctx.moveTo(-R0 * 0.85, R0 * 0.45); ctx.lineTo(R0 * 0.85, R0 * 0.45);
-  ctx.moveTo(-R0 * 0.7, -R0 * 0.55); ctx.lineTo(R0 * 0.7, R0 * 0.45);
-  ctx.stroke();
-  ctx.strokeStyle = flash ? '#eee' : '#7c9c46'; ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.moveTo(-R0 * 0.7 - 2, -R0); ctx.lineTo(-R0 * 0.7 - 2, R0);
-  ctx.moveTo(R0 * 0.7 - 2, -R0); ctx.lineTo(R0 * 0.7 - 2, R0);
-  ctx.stroke();
-  // rope ties
-  ctx.fillStyle = '#e8b820';
-  for (const [xx, yy] of [[-R0 * 0.7, -R0 * 0.55], [R0 * 0.7, -R0 * 0.55], [-R0 * 0.7, R0 * 0.45], [R0 * 0.7, R0 * 0.45]]) {
-    ctx.beginPath(); ctx.arc(xx, yy, 5, 0, TAU); ctx.fill(); inkStroke(ctx, 2);
-  }
-  // brute face
-  ctx.fillStyle = flash ? '#fff' : '#f0c089';
-  ctx.beginPath(); ctx.arc(0, -4, 17, 0, TAU); ctx.fill(); inkStroke(ctx, 3.2);
-  ctx.fillStyle = INK;
-  ctx.beginPath(); ctx.arc(-6, -7, 2.6, 0, TAU); ctx.arc(6, -7, 2.6, 0, TAU); ctx.fill();
-  ctx.strokeStyle = INK; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(-10.5, -13); ctx.lineTo(-3, -10); ctx.moveTo(10.5, -13); ctx.lineTo(3, -10); ctx.stroke();
-  ctx.beginPath(); ctx.arc(0, 4, 5.5, 0.2, Math.PI - 0.2); ctx.stroke();
-  // hard hat
-  ctx.fillStyle = flash ? '#fff' : '#ffc400';
-  ctx.beginPath(); ctx.arc(0, -16, 15, Math.PI, 0); ctx.closePath(); ctx.fill(); inkStroke(ctx, 3);
-  ctx.beginPath(); ctx.roundRect(-18, -17, 36, 5, 3); ctx.fill(); inkStroke(ctx, 2.4);
-  // fists
-  ctx.fillStyle = flash ? '#fff' : '#e0a866';
-  ctx.beginPath(); ctx.arc(-R0 * 0.95, 6 + sl * 4, 10, 0, TAU); ctx.fill(); inkStroke(ctx, 3);
-  ctx.beginPath(); ctx.arc(R0 * 0.95, 6 - sl * 4, 10, 0, TAU); ctx.fill(); inkStroke(ctx, 3);
-}
-
-function drawSpirit(ctx, e, t, flash) {
-  const bob = Math.sin(t * 3.2 + e.seed) * 4;
-  drawSh(ctx, 0, e.r + 16, e.r * 0.75, 0.25);
-  ctx.translate(0, bob);
-  // telegraph line
-  if (e.phase === 'tele') {
-    const k = 1 - e.phT / 1.3;
-    ctx.save(); ctx.rotate(e.aim - 0);
-    ctx.globalAlpha = 0.35 + 0.3 * Math.sin(t * 22);
-    ctx.strokeStyle = '#ff2a85'; ctx.lineWidth = 2 + k * 3;
-    ctx.setLineDash([12, 9]); ctx.lineDashOffset = -t * 60;
-    ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(560, 0); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-  }
-  ctx.rotate(Math.sin(t * 2.2 + e.seed) * 0.06);
-  // board
-  ctx.fillStyle = flash ? '#fff' : '#2c2145';
-  ctx.beginPath(); ctx.roundRect(-26, -22, 52, 44, 9); ctx.fill(); inkStroke(ctx, 3.4);
-  // neon tube frame
-  const c1 = flash ? '#fff' : (e.seed > 50 ? '#ff2a85' : '#00e5ff');
-  ctx.save();
-  ctx.strokeStyle = c1; ctx.lineWidth = 2.6;
-  ctx.shadowColor = c1; ctx.shadowBlur = 12;
-  ctx.beginPath(); ctx.roundRect(-21, -17, 42, 34, 6); ctx.stroke();
-  ctx.font = '700 26px Fredoka, "Microsoft JhengHei", sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#fff'; ctx.shadowBlur = 15;
-  ctx.fillText('妖', 0, 1);
-  ctx.restore();
-  // charging glow
-  if (e.phase === 'tele') {
-    ctx.fillStyle = `rgba(255,42,133,${0.5 + 0.4 * Math.sin(t * 24)})`;
-    ctx.beginPath(); ctx.arc(0, 1, 5 + (1 - e.phT) * 5, 0, TAU); ctx.fill();
-  }
-  // hover jets
-  ctx.fillStyle = 'rgba(0,229,255,0.5)';
-  const jf = 4 + Math.sin(t * 18 + e.seed) * 2;
-  ctx.beginPath(); ctx.ellipse(-13, 26 + jf * 0.3, 4, jf * 0.6, 0, 0, TAU); ctx.ellipse(13, 26 + jf * 0.3, 4, jf * 0.6, 0, 0, TAU); ctx.fill();
-}
-
-function drawVan(ctx, e, t, flash) {
-  const flip = Math.cos(e.facing) < 0 ? -1 : 1;
-  const rev = e.charge === 'tele' ? Math.sin(t * 30) * 2 : 0;
-  drawSh(ctx, 0, 44, 62, 0.4);
-  ctx.translate(rev, 0); ctx.scale(flip, 1);
-  // wheels
-  ctx.fillStyle = flash ? '#fff' : '#191423';
-  ctx.beginPath(); ctx.roundRect(-44, 26, 22, 16, 6); ctx.roundRect(22, 26, 22, 16, 6); ctx.fill(); inkStroke(ctx, 3);
-  // body
-  ctx.fillStyle = flash ? '#fff' : '#e8232f';
-  ctx.beginPath(); ctx.roundRect(-52, -34, 104, 66, 14); ctx.fill(); inkStroke(ctx, 3.8);
-  // white roof band
-  ctx.fillStyle = flash ? '#fff' : '#f5efdd';
-  ctx.beginPath(); ctx.roundRect(-52, -34, 104, 22, [14, 14, 0, 0]); ctx.fill(); inkStroke(ctx, 3);
-  // yellow stripe
-  ctx.fillStyle = flash ? '#eee' : '#ffc400';
-  ctx.beginPath(); ctx.roundRect(-52, 4, 104, 8, 3); ctx.fill(); inkStroke(ctx, 2.2);
-  // windshield with angry brows
-  ctx.fillStyle = flash ? '#eee' : '#9fd8e8';
-  ctx.beginPath(); ctx.roundRect(-36, -30, 72, 20, 6); ctx.fill(); inkStroke(ctx, 2.8);
-  ctx.strokeStyle = INK; ctx.lineWidth = 3.4;
-  ctx.beginPath(); ctx.moveTo(-30, -26); ctx.lineTo(-10, -21); ctx.moveTo(30, -26); ctx.lineTo(10, -21); ctx.stroke();
-  ctx.fillStyle = INK;
-  ctx.beginPath(); ctx.arc(-16, -18, 3, 0, TAU); ctx.arc(16, -18, 3, 0, TAU); ctx.fill();
-  // headlights
-  const hg = e.charge === 'run' || e.charge === 'tele';
-  ctx.save();
-  if (hg) { ctx.shadowColor = '#ffe082'; ctx.shadowBlur = 22; }
-  ctx.fillStyle = hg ? '#fff59d' : '#ffd54a';
-  ctx.beginPath(); ctx.ellipse(46, 12, 7, 9, 0, 0, TAU); ctx.ellipse(-46, 12, 5, 8, 0, 0, TAU); ctx.fill();
-  ctx.restore();
-  inkStroke(ctx, 2.6);
-  // roof sign 紅VAN
-  ctx.fillStyle = flash ? '#fff' : '#ffc400';
-  ctx.beginPath(); ctx.roundRect(-18, -44, 36, 12, 5); ctx.fill(); inkStroke(ctx, 2.6);
-  ctx.fillStyle = INK; ctx.font = '700 10px Fredoka, "Microsoft JhengHei", sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('紅VAN', 0, -37.5);
-  // charge speed lines
-  if (e.charge === 'run') {
-    ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
-    for (let i = 0; i < 4; i++) {
-      const yy = -24 + i * 16;
-      ctx.beginPath(); ctx.moveTo(-56 - 14 * ((t * 9 + i) % 1.6), yy); ctx.lineTo(-56, yy); ctx.stroke();
-    }
-  }
-}
-
-function drawDimsum(ctx, e, t, flash) {
-  const hop = Math.abs(Math.sin(e.hopT));
-  drawSh(ctx, 0, 66, 70, 0.42);
-  ctx.translate(0, -hop * 8);
-  ctx.scale(1 + hop * 0.04, 1 - hop * 0.05 + (1 - hop) * 0.07);
-  // lower steamer tier
-  ctx.fillStyle = flash ? '#fff' : '#c99a54';
-  ctx.beginPath(); ctx.roundRect(-58, 4, 116, 58, 12); ctx.fill(); inkStroke(ctx, 3.8);
-  // weave lines
-  ctx.strokeStyle = flash ? '#ddd' : '#9a6f33'; ctx.lineWidth = 2.2;
-  for (let y = 14; y < 58; y += 11) { ctx.beginPath(); ctx.moveTo(-55, y); ctx.lineTo(55, y); ctx.stroke(); }
-  for (let x = -45; x <= 45; x += 15) { ctx.beginPath(); ctx.moveTo(x, 7); ctx.lineTo(x, 59); ctx.stroke(); }
-  // upper tier
-  ctx.fillStyle = flash ? '#fff' : '#d8ab63';
-  ctx.beginPath(); ctx.roundRect(-48, -34, 96, 40, 10); ctx.fill(); inkStroke(ctx, 3.4);
-  ctx.strokeStyle = flash ? '#ddd' : '#a5793c'; ctx.lineWidth = 2;
-  for (let y = -26; y < 2; y += 10) { ctx.beginPath(); ctx.moveTo(-45, y); ctx.lineTo(45, y); ctx.stroke(); }
-  // domed lid
-  ctx.fillStyle = flash ? '#fff' : '#e0b877';
-  ctx.beginPath(); ctx.ellipse(0, -34, 50, 18, 0, Math.PI, 0); ctx.closePath(); ctx.fill(); inkStroke(ctx, 3.4);
-  ctx.fillStyle = flash ? '#fff' : '#b5854a';
-  ctx.beginPath(); ctx.arc(0, -50, 7, 0, TAU); ctx.fill(); inkStroke(ctx, 2.8);
-  // steam from lid
-  ctx.globalAlpha = 0.6;
-  ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
-  for (const sx of [-26, 0, 26]) {
-    ctx.beginPath(); ctx.moveTo(sx, -44);
-    ctx.quadraticCurveTo(sx + 6 * Math.sin(t * 4 + sx), -56, sx + 3 * Math.sin(t * 3 + sx), -66);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-  // king face
-  ctx.fillStyle = INK;
-  ctx.beginPath(); ctx.arc(-17, 26, 4.4, 0, TAU); ctx.arc(17, 26, 4.4, 0, TAU); ctx.fill();
-  ctx.strokeStyle = INK; ctx.lineWidth = 3.6;
-  ctx.beginPath(); ctx.moveTo(-25, 17); ctx.lineTo(-11, 21); ctx.moveTo(25, 17); ctx.lineTo(11, 21); ctx.stroke();
-  ctx.beginPath(); ctx.arc(0, 38, 8, 0.15, Math.PI - 0.15); ctx.stroke();
-  // rosy cheeks
-  ctx.fillStyle = 'rgba(255,110,110,0.5)';
-  ctx.beginPath(); ctx.arc(-28, 34, 5.5, 0, TAU); ctx.arc(28, 34, 5.5, 0, TAU); ctx.fill();
-  // crown
-  ctx.fillStyle = flash ? '#fff' : '#ffc400';
-  ctx.beginPath();
-  ctx.moveTo(-20, -52); ctx.lineTo(-20, -66); ctx.lineTo(-10, -58); ctx.lineTo(0, -70); ctx.lineTo(10, -58); ctx.lineTo(20, -66); ctx.lineTo(20, -52);
-  ctx.closePath(); ctx.fill(); inkStroke(ctx, 3);
-}
-
-/* Charge telegraph lane — pulsing red/orange band painted on the ground
-   from the attacker's edge along e.aim, drawn UNDER the body so it reads
-   as floor paint. Same aim + length the commit uses (1:1 with hitbox). */
-function drawChargeLane(ctx, e, len, w, t) {
-  const pulse = 0.55 + 0.45 * Math.sin(t * 22);
-  ctx.save();
-  ctx.rotate(e.aim);
-  const x0 = e.r * 0.6;
-  const gr = ctx.createLinearGradient(x0, 0, x0 + len, 0);
-  gr.addColorStop(0, `rgba(255,61,46,${0.5 * pulse})`);
-  gr.addColorStop(0.7, `rgba(255,138,60,${0.32 * pulse})`);
-  gr.addColorStop(1, 'rgba(255,138,60,0)');
-  ctx.fillStyle = gr;
-  ctx.fillRect(x0, -w / 2, len, w);
-  ctx.strokeStyle = `rgba(255,61,46,${0.85 * pulse})`;
-  ctx.lineWidth = 3;
-  ctx.setLineDash([14, 10]);
-  ctx.strokeRect(x0, -w / 2, len, w);
-  ctx.setLineDash([]);
-  ctx.strokeStyle = `rgba(255,233,160,${0.7 * pulse})`;
-  ctx.lineWidth = 4;
-  for (let i = 0; i < 4; i++) {
-    const cx = x0 + 50 + i * (len / 4);
-    ctx.beginPath();
-    ctx.moveTo(cx, -w * 0.28); ctx.lineTo(cx + 15, 0); ctx.lineTo(cx, w * 0.28);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function drawGangster(ctx, e, t, flash) {
-  const flip = Math.cos(e.facing) < 0 ? -1 : 1;
-  const tele = e.phase === 'tele';
-  const slash = e.phase === 'slash';
-  // metallic arc ribbon at the CURRENT sweep angle (1:1 with the band)
-  if (slash) {
-    const k = 1 - e.phT / 0.24;
-    const a = e.aim - 0.85 + 1.7 * k;
-    ctx.save();
-    ctx.translate(0, -6);
-    ctx.rotate(a);
-    const gr = ctx.createLinearGradient(24, 0, 96, 0);
-    gr.addColorStop(0, 'rgba(223,230,238,0.04)');
-    gr.addColorStop(0.75, 'rgba(223,230,238,0.7)');
-    gr.addColorStop(1, 'rgba(255,255,255,0.95)');
-    ctx.fillStyle = gr;
-    ctx.beginPath();
-    ctx.moveTo(24, -3);
-    ctx.quadraticCurveTo(60, -17, 96, 0);
-    ctx.quadraticCurveTo(60, 17, 24, 3);
-    ctx.closePath(); ctx.fill();
-    ctx.restore();
-  }
-  drawSh(ctx, 0, e.r + 7, e.r * 0.9);
-  ctx.save();
-  ctx.scale(flip, 1);
-  // legs
-  const sl = Math.sin(t * 9 + e.seed);
-  ctx.fillStyle = flash ? '#fff' : '#23273a';
-  ctx.beginPath(); ctx.roundRect(-11, 8 + sl * 2, 9, 13, 3); ctx.roundRect(2, 8 - sl * 2, 9, 13, 3); ctx.fill(); inkStroke(ctx, 2.4);
-  // dark shirt torso
-  ctx.fillStyle = flash ? '#fff' : '#1d2233';
-  ctx.beginPath(); ctx.roundRect(-14, -10, 28, 22, 7); ctx.fill(); inkStroke(ctx, 3);
-  // open collar + gold chain
-  ctx.fillStyle = flash ? '#eee' : '#e8e2d0';
-  ctx.beginPath(); ctx.moveTo(-5, -10); ctx.lineTo(0, -2); ctx.lineTo(5, -10); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = flash ? '#ddd' : '#ffc400'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(0, -1, 6, 0.25, Math.PI - 0.25); ctx.stroke();
-  // head — bald crown, slicked sides
-  ctx.fillStyle = flash ? '#fff' : '#e0a870';
-  ctx.beginPath(); ctx.arc(0, -18, 10, 0, TAU); ctx.fill(); inkStroke(ctx, 2.8);
-  ctx.fillStyle = flash ? '#eee' : '#191424';
-  ctx.beginPath(); ctx.arc(0, -19.5, 10, Math.PI * 1.05, Math.PI * 1.95); ctx.closePath(); ctx.fill();
-  // shades + scar
-  ctx.fillStyle = INK;
-  ctx.beginPath(); ctx.roundRect(-8, -21, 16, 5, 2); ctx.fill();
-  ctx.strokeStyle = INK; ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.moveTo(4.5, -14.5); ctx.lineTo(7.5, -11.5); ctx.stroke();
-  ctx.restore();
-  // knife arm in world space — glint during tele, sweep during slash
-  let ka;
-  if (slash) ka = e.aim - 0.85 + 1.7 * (1 - e.phT / 0.24);
-  else if (tele) ka = e.aim + 0.3 + Math.sin(t * 28) * 0.12;
-  else ka = e.facing + 0.6;
-  ctx.save();
-  ctx.translate(0, -8);
-  ctx.rotate(ka);
-  ctx.fillStyle = flash ? '#fff' : '#e0a870';
-  ctx.beginPath(); ctx.roundRect(0, -3, 16, 6, 3); ctx.fill(); inkStroke(ctx, 2);
-  ctx.fillStyle = flash ? '#eee' : '#2b2f42';
-  ctx.beginPath(); ctx.roundRect(14, -2.5, 9, 5, 2); ctx.fill(); inkStroke(ctx, 1.8);
-  ctx.fillStyle = flash ? '#fff' : '#dfe6ee';
-  ctx.beginPath(); ctx.moveTo(23, -2); ctx.lineTo(38, 0); ctx.lineTo(23, 2); ctx.closePath(); ctx.fill(); inkStroke(ctx, 1.6);
-  if (tele) {
-    // butterfly-knife glint flash during the wind-up
-    const gk = 0.45 + 0.55 * Math.abs(Math.sin(t * 26));
-    ctx.fillStyle = `rgba(232,244,255,${gk})`;
-    ctx.beginPath();
-    ctx.moveTo(41, -8); ctx.lineTo(44.5, 0); ctx.lineTo(41, 8); ctx.lineTo(37.5, 0);
-    ctx.closePath(); ctx.fill();
-  }
-  ctx.restore();
-}
-
-function drawTeslun(ctx, e, t, flash) {
-  const tele = e.phase === 'tele', run = e.phase === 'run';
-  // lane telegraph painted under the car
-  if (tele) drawChargeLane(ctx, e, CHARGE_TELE.len, CHARGE_TELE.w, t);
-  drawSh(ctx, 0, e.r * 0.7 + 8, e.r * 1.1);
-  ctx.save();
-  // body faces the locked charge aim while committing, idle facing otherwise
-  ctx.rotate(tele || run ? e.aim : e.facing);
-  const R = e.r; // 34
-  // wheels
-  ctx.fillStyle = '#15121f';
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-    ctx.beginPath(); ctx.roundRect(sx * R * 0.62 - 5, sy * R * 0.86 - 6, 10, 12, 3); ctx.fill();
-  }
-  // chassis — generic electric sedan, no badges
-  ctx.fillStyle = flash ? '#fff' : '#dfe4ee';
-  ctx.beginPath(); ctx.roundRect(-R * 0.78, -R * 0.92, R * 1.56, R * 1.84, 12); ctx.fill(); inkStroke(ctx, 3.4);
-  // panoramic glass canopy
-  ctx.fillStyle = flash ? '#eee' : '#1c2338';
-  ctx.beginPath(); ctx.roundRect(-R * 0.55, -R * 0.6, R * 1.1, R * 1.25, 9); ctx.fill(); inkStroke(ctx, 2.4);
-  ctx.fillStyle = 'rgba(159,244,255,0.22)';
-  ctx.beginPath(); ctx.roundRect(-R * 0.42, -R * 0.48, R * 0.84, R * 0.4, 5); ctx.fill();
-  // T emblem on the hood
-  ctx.fillStyle = flash ? '#fff' : '#8f9aaa';
-  ctx.beginPath();
-  ctx.roundRect(R * 0.48, -R * 0.48, R * 0.22, R * 0.12, 2);
-  ctx.roundRect(R * 0.55, -R * 0.38, R * 0.08, R * 0.24, 2);
-  ctx.fill();
-  // headlights — strobe during rev-up, solid while running
-  const lit = tele ? 0.55 + 0.45 * Math.sin(t * 22) : run ? 1 : 0.35;
-  ctx.fillStyle = `rgba(255,244,180,${lit})`;
-  ctx.beginPath(); ctx.roundRect(R * 0.6, -R * 0.62, 6, 10, 2); ctx.roundRect(R * 0.6, R * 0.62 - 10, 6, 10, 2); ctx.fill();
-  if (tele) {
-    // headlight flash cones sweeping the lane
-    ctx.fillStyle = `rgba(255,244,180,${0.26 * lit})`;
-    for (const sy of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(R * 0.66, sy * R * 0.55);
-      ctx.lineTo(R * 0.66 + 95, sy * R * 0.55 - 34);
-      ctx.lineTo(R * 0.66 + 95, sy * R * 0.55 + 12);
-      ctx.closePath(); ctx.fill();
-    }
-  }
-  // tail light bar
-  ctx.fillStyle = tele || run ? '#ff1744' : '#a02040';
-  ctx.beginPath(); ctx.roundRect(-R * 0.78, -R * 0.5, 5, R, 2); ctx.fill();
-  // charge-port glow while ramming
-  if (run) {
-    ctx.fillStyle = `rgba(159,244,255,${0.5 + 0.3 * Math.sin(t * 30)})`;
-    ctx.beginPath(); ctx.arc(-R * 0.3, 0, 4, 0, TAU); ctx.fill();
-  }
-  ctx.restore();
-}
-
-function drawShirtman(ctx, e, t, flash) {
-  const flip = Math.cos(e.facing) < 0 ? -1 : 1;
-  const wtele = e.phase === 'wtele', whip = e.phase === 'whip';
-  const sptele = e.phase === 'sptele', spit = e.phase === 'spit';
-  // shirt sweep ribbon — trailing cloth behind the current sweep angle
-  if (whip) {
-    const k = 1 - e.phT / 0.3;
-    const lo = e.aim - 1.35 + 2.7 * k;
-    ctx.save();
-    ctx.translate(0, -6);
-    ctx.fillStyle = flash ? '#fff' : 'rgba(242,238,224,0.72)';
-    ctx.beginPath();
-    const r1 = 28, r2 = 104;
-    ctx.moveTo(Math.cos(lo - 0.95) * r1, Math.sin(lo - 0.95) * r1);
-    for (let i = 0; i <= 6; i++) {
-      const a = lo - 0.95 + (0.95 * i) / 6;
-      const wob = Math.sin(t * 30 + i * 1.7) * 8;
-      ctx.lineTo(Math.cos(a) * (r2 + wob), Math.sin(a) * (r2 + wob));
-    }
-    for (let i = 6; i >= 0; i--) {
-      const a = lo - 0.95 + (0.95 * i) / 6;
-      ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
-    }
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(120,110,90,0.45)'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.restore();
-  }
-  drawSh(ctx, 0, e.r + 7, e.r * 0.9);
-  ctx.save();
-  ctx.scale(flip, 1);
-  const pump = Math.sin(t * 12 + e.seed * 3);
-  // legs + sandals
-  ctx.fillStyle = flash ? '#fff' : '#3a3245';
-  ctx.beginPath(); ctx.roundRect(-10, 8 + pump * 2, 8, 12, 3); ctx.roundRect(2, 8 - pump * 2, 8, 12, 3); ctx.fill(); inkStroke(ctx, 2.2);
-  // checkered shirt torso
-  ctx.fillStyle = flash ? '#fff' : '#f2eee0';
-  ctx.beginPath(); ctx.roundRect(-13, -10, 26, 21, 7); ctx.fill(); inkStroke(ctx, 3);
-  ctx.save();
-  ctx.beginPath(); ctx.roundRect(-13, -10, 26, 21, 7); ctx.clip();
-  ctx.strokeStyle = 'rgba(90,120,190,0.4)'; ctx.lineWidth = 1.6;
-  for (let i = -12; i <= 12; i += 6) { ctx.beginPath(); ctx.moveTo(i, -10); ctx.lineTo(i, 11); ctx.stroke(); }
-  for (let j = -8; j <= 10; j += 6) { ctx.beginPath(); ctx.moveTo(-13, j); ctx.lineTo(13, j); ctx.stroke(); }
-  ctx.restore();
-  // head — fringe + wide eyes
-  ctx.fillStyle = flash ? '#fff' : '#e6b07e';
-  ctx.beginPath(); ctx.arc(0, -17, 9.5, 0, TAU); ctx.fill(); inkStroke(ctx, 2.6);
-  ctx.fillStyle = flash ? '#eee' : '#4a3524';
-  ctx.beginPath(); ctx.arc(0, -19, 9.5, Math.PI * 1.1, Math.PI * 1.9); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = INK;
-  ctx.beginPath(); ctx.arc(-3.5, -17, 1.6, 0, TAU); ctx.arc(3.5, -17, 1.6, 0, TAU); ctx.fill();
-  if (sptele || spit) {
-    // hacking open mouth + gathering droplet
-    ctx.beginPath(); ctx.arc(0, -12.5, 2.6, 0, TAU); ctx.fill();
-    if (sptele) {
-      ctx.fillStyle = '#7dffb8';
-      ctx.beginPath(); ctx.arc(0, -12, Math.max(1, 1.6 + Math.sin(t * 18)), 0, TAU); ctx.fill();
-    }
-  } else {
-    ctx.strokeStyle = INK; ctx.lineWidth = 1.8;
-    ctx.beginPath(); ctx.moveTo(-4, -12); ctx.lineTo(4, -12.5); ctx.stroke();
-  }
-  ctx.restore();
-  // shirt-in-hand cloth — wound overhead in wtele, sweeping in whip
-  ctx.save();
-  let ca;
-  if (wtele) ca = e.aim - 1.2 + Math.sin(t * 20) * 0.15;
-  else if (whip) ca = e.aim - 1.35 + 2.7 * (1 - e.phT / 0.3);
-  else ca = e.facing + 0.9;
-  ctx.translate(0, -8);
-  ctx.rotate(ca);
-  ctx.fillStyle = flash ? '#fff' : '#e6b07e';
-  ctx.beginPath(); ctx.roundRect(0, -2.5, 14, 5, 2.5); ctx.fill(); inkStroke(ctx, 1.8);
-  const fl = wtele ? 1 : 0.7;
-  ctx.fillStyle = flash ? '#fff' : '#f2eee0';
-  ctx.beginPath();
-  ctx.moveTo(13, 0);
-  ctx.quadraticCurveTo(24, -10 * fl - Math.sin(t * 24) * 4, 36, -4 * fl);
-  ctx.quadraticCurveTo(44, 2, 36, 8 * fl + Math.cos(t * 22) * 3);
-  ctx.quadraticCurveTo(24, 12 * fl, 13, 4);
-  ctx.closePath(); ctx.fill(); inkStroke(ctx, 2);
-  ctx.restore();
-}
-
-function drawBoar(ctx, e, t, flash) {
-  const tele = e.phase === 'tele', chg = e.phase === 'charge';
-  // charge line painted under the body
-  if (tele) drawChargeLane(ctx, e, 680, 36, t);
-  drawSh(ctx, 0, e.r + 9, e.r * 1.05);
-  ctx.save();
-  // head-down commitment faces the locked charge aim
-  ctx.rotate(tele || chg ? e.aim : e.facing);
-  const R = e.r; // 24
-  // bristle zigzag crest
-  ctx.fillStyle = flash ? '#fff' : '#3d2f28';
-  ctx.beginPath();
-  ctx.moveTo(-R * 0.9, -R * 0.5);
-  for (let i = 0; i <= 6; i++) {
-    const x = -R * 0.9 + (i / 6) * R * 1.4;
-    ctx.lineTo(x - 4, -R * 0.55 - (i % 2 ? 9 : 5));
-    ctx.lineTo(x + 4, -R * 0.5);
-  }
-  ctx.closePath(); ctx.fill();
-  // body
-  ctx.fillStyle = flash ? '#fff' : '#6b4a35';
-  ctx.beginPath(); ctx.ellipse(0, 0, R, R * 0.78, 0, 0, TAU); ctx.fill(); inkStroke(ctx, 3.2);
-  // legs (gallop while charging)
-  ctx.fillStyle = flash ? '#eee' : '#4a3527';
-  const gal = chg ? Math.sin(t * 26) : Math.sin(t * 8 + e.seed);
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-    ctx.beginPath(); ctx.roundRect(sx * R * 0.4 - 3, sy * R * 0.55 + gal * sx * sy * 2.5, 6, 9, 3); ctx.fill();
-  }
-  // head — dips lower the closer to committing
-  const dip = chg ? 0.25 : tele ? 0.12 * Math.abs(Math.sin(t * 18)) : 0;
-  ctx.save();
-  ctx.translate(R * 0.75, R * 0.15 + dip * 8);
-  ctx.rotate(dip);
-  ctx.fillStyle = flash ? '#fff' : '#5c3f2d';
-  ctx.beginPath(); ctx.ellipse(0, 0, R * 0.52, R * 0.46, 0, 0, TAU); ctx.fill(); inkStroke(ctx, 2.8);
-  // snout
-  ctx.fillStyle = flash ? '#eee' : '#8a6248';
-  ctx.beginPath(); ctx.ellipse(R * 0.42, 2, R * 0.2, R * 0.26, 0, 0, TAU); ctx.fill(); inkStroke(ctx, 2);
-  ctx.fillStyle = INK;
-  ctx.beginPath(); ctx.arc(R * 0.4, 0, 1.5, 0, TAU); ctx.arc(R * 0.4, 5, 1.5, 0, TAU); ctx.fill();
-  // curved white tusks
-  ctx.strokeStyle = flash ? '#fff' : '#f5efdc'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(R * 0.32, R * 0.34); ctx.quadraticCurveTo(R * 0.66, R * 0.44, R * 0.58, R * 0.02); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(R * 0.32, -R * 0.3); ctx.quadraticCurveTo(R * 0.62, -R * 0.44, R * 0.56, -R * 0.04); ctx.stroke();
-  // eye — burns red mid-charge
-  ctx.fillStyle = chg ? '#ff3d2e' : INK;
-  ctx.beginPath(); ctx.arc(R * 0.28, -R * 0.24, 2.2, 0, TAU); ctx.fill();
-  ctx.restore();
-  ctx.restore();
-  // pawing dust at the front hoof during the telegraph
-  if (tele) {
-    const pk = 0.5 + 0.5 * Math.sin(t * 18);
-    ctx.fillStyle = `rgba(201,160,106,${0.5 * pk})`;
-    ctx.beginPath();
-    ctx.arc(Math.cos(e.aim) * (R + 6), Math.sin(e.aim) * (R + 6) + 10, 7 + pk * 4, 0, TAU);
-    ctx.fill();
-  }
-}
-
-function drawHo(ctx, e, t, flash) {
-  const s = e.bs; // design-unit body scale — ground telegraphs share it 1:1
-  const flip = Math.cos(e.facing) < 0 ? -1 : 1;
-  const flare = e.phase === 'flare';
-  const ftele = e.phase === 'flareTele';
-  const sweep = e.phase === 'sweep';
-  const stele = e.phase === 'sweepTele';
-  const dtele = e.phase === 'dashTele';
-  const dash = e.phase === 'dash';
-  // dash spotlight lane (under body)
-  if (dtele) drawChargeLane(ctx, e, 420 * s, 46 * s, t);
-  // sweep ground circle — the radius the rotating leg strikes on
-  if (stele || sweep) {
-    ctx.save();
-    ctx.strokeStyle = sweep ? 'rgba(255,213,74,0.85)' : 'rgba(255,213,74,0.5)';
-    ctx.lineWidth = 3; ctx.setLineDash([12, 9]);
-    ctx.beginPath(); ctx.arc(0, 0, 122 * s, 0, TAU); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-  }
-  // flare sparkle ring — the 88px contact tick radius
-  if (ftele || flare) {
-    ctx.save();
-    ctx.strokeStyle = `rgba(255,213,74,${0.5 + 0.4 * Math.sin(t * 16)})`;
-    ctx.lineWidth = 3; ctx.setLineDash([8, 7]);
-    ctx.beginPath(); ctx.arc(0, 0, 88 * s, 0, TAU); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#ffd54a';
-    for (let i = 0; i < 5; i++) {
-      const a = t * 4 + i * TAU / 5;
-      ctx.beginPath(); ctx.arc(Math.cos(a) * 88 * s, Math.sin(a) * 88 * s, 3, 0, TAU); ctx.fill();
-    }
-    ctx.restore();
-  }
-  drawSh(ctx, 0, e.r + 12, e.r * 1.05);
-  ctx.save();
-  ctx.scale(s, s); // design-unit body — 1:1 with the scaled hitboxes
-  if (flare) ctx.rotate(e.spinAng || 0);
-  ctx.scale(flip, 1);
-  const hop = Math.abs(Math.sin(e.hopT || 0));
-  ctx.translate(0, -hop * 5);
-  // legs — dark trousers + white sneakers
-  ctx.fillStyle = flash ? '#fff' : '#262b3d';
-  ctx.beginPath(); ctx.roundRect(-13, 10, 10, 16, 4); ctx.roundRect(3, 10, 10, 16, 4); ctx.fill(); inkStroke(ctx, 2.6);
-  ctx.fillStyle = flash ? '#fff' : '#f4f2ea';
-  ctx.beginPath(); ctx.roundRect(-15, 23, 13, 7, 3); ctx.roundRect(2, 23, 13, 7, 3); ctx.fill(); inkStroke(ctx, 2.2);
-  // mint jacket torso
-  ctx.fillStyle = flash ? '#fff' : '#8fe3c0';
-  ctx.beginPath(); ctx.roundRect(-17, -14, 34, 27, 8); ctx.fill(); inkStroke(ctx, 3.2);
-  ctx.strokeStyle = flash ? '#ddd' : '#2c8a68'; ctx.lineWidth = 2.4;
-  ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(0, 11); ctx.stroke();
-  ctx.fillStyle = flash ? '#eee' : '#f4f2ea';
-  ctx.beginPath(); ctx.moveTo(-8, -14); ctx.lineTo(0, -8); ctx.lineTo(8, -14); ctx.closePath(); ctx.fill();
-  // arms — pose per move
-  ctx.fillStyle = flash ? '#fff' : '#8fe3c0';
-  if (flare) {
-    // one hand planted on the floor, one thrown up
-    ctx.beginPath(); ctx.roundRect(-25, 2, 10, 18, 4); ctx.fill(); inkStroke(ctx, 2.4);
-    ctx.beginPath(); ctx.roundRect(15, -28, 9, 17, 4); ctx.fill(); inkStroke(ctx, 2.4);
-  } else if (dash || dtele) {
-    // dance pose — arms spread wide
-    ctx.save(); ctx.rotate(-0.5); ctx.beginPath(); ctx.roundRect(10, -4, 20, 8, 4); ctx.fill(); inkStroke(ctx, 2.4); ctx.restore();
-    ctx.save(); ctx.rotate(0.6); ctx.beginPath(); ctx.roundRect(-30, -4, 20, 8, 4); ctx.fill(); inkStroke(ctx, 2.4); ctx.restore();
-  } else {
-    ctx.beginPath(); ctx.roundRect(-24, -8, 9, 17, 4); ctx.roundRect(15, -8, 9, 17, 4); ctx.fill(); inkStroke(ctx, 2.4);
-  }
-  // head + pink cap
-  ctx.fillStyle = flash ? '#fff' : '#e6b07e';
-  ctx.beginPath(); ctx.arc(0, -24, 11, 0, TAU); ctx.fill(); inkStroke(ctx, 3);
-  ctx.fillStyle = flash ? '#fff' : '#ff8ac2';
-  ctx.beginPath(); ctx.arc(0, -26, 11.5, Math.PI, 0); ctx.closePath(); ctx.fill(); inkStroke(ctx, 2.6);
-  ctx.beginPath(); ctx.roundRect(5, -29.5, 11, 4.5, 2); ctx.fill(); inkStroke(ctx, 2);
-  // face — happy eyes, smile, grey moustache
-  ctx.fillStyle = INK;
-  ctx.beginPath(); ctx.arc(-4, -24, 1.8, 0, TAU); ctx.arc(4, -24, 1.8, 0, TAU); ctx.fill();
-  ctx.strokeStyle = INK; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(0, -20.5, 4, 0.2, Math.PI - 0.2); ctx.stroke();
-  ctx.fillStyle = flash ? '#eee' : '#cfd2da';
-  ctx.beginPath(); ctx.ellipse(0, -21.5, 4.5, 1.8, 0, 0, TAU); ctx.fill();
-  ctx.restore();
-  // sweeping leg in world space — the drawn angle IS the hitbox
-  if (sweep) {
-    const a = e.sweepA || 0;
-    ctx.save();
-    ctx.scale(s, s); // leg geometry is design units; strike radius is 122 * s
-    ctx.rotate(a);
-    // motion smear trailing the leg
-    ctx.fillStyle = 'rgba(255,213,74,0.26)';
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 118, -0.75, 0); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = flash ? '#fff' : '#262b3d';
-    ctx.beginPath(); ctx.roundRect(10, -5, 96, 10, 5); ctx.fill(); inkStroke(ctx, 2.6);
-    ctx.fillStyle = flash ? '#fff' : '#f4f2ea';
-    ctx.beginPath(); ctx.roundRect(100, -6.5, 16, 13, 4); ctx.fill(); inkStroke(ctx, 2.4);
-    ctx.restore();
-  }
-}
-
-function drawNana(ctx, e, t, flash) {
-  const s = e.bs; // design-unit body scale — telegraphs & rings share it 1:1
-  const flip = Math.cos(e.facing) < 0 ? -1 : 1;
-  const wave = e.phase === 'wave';
-  const wtele = e.phase === 'waveTele';
-  const stele = e.phase === 'spotTele';
-  // contracting heart ring during the wave telegraph
-  if (wtele) {
-    const rr = 270 * s * (0.4 + 0.6 * clamp(e.phT / 0.7, 0, 1));
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255,42,133,0.75)'; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.arc(0, 0, rr, 0, TAU); ctx.stroke();
-    ctx.strokeStyle = 'rgba(0,229,255,0.5)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, 0, Math.max(4, rr - 7 * s), 0, TAU); ctx.stroke();
-    ctx.restore();
-  }
-  // spotlight lane telegraph from the mic hand
-  if (stele) {
-    ctx.save();
-    ctx.translate(0, -26 * s);
-    ctx.rotate(e.aim);
-    const pulse = 0.5 + 0.5 * Math.sin(t * 20);
-    const gr = ctx.createLinearGradient(14, 0, 574, 0);
-    gr.addColorStop(0, `rgba(255,255,255,${0.42 * pulse})`);
-    gr.addColorStop(1, 'rgba(255,42,133,0)');
-    ctx.fillStyle = gr;
-    ctx.fillRect(14 * s, -10 * s, 560 * s, 20 * s);
-    ctx.strokeStyle = `rgba(255,42,133,${0.8 * pulse})`; ctx.lineWidth = 2.5;
-    ctx.setLineDash([10, 8]);
-    ctx.strokeRect(14 * s, -10 * s, 560 * s, 20 * s);
-    ctx.setLineDash([]);
-    ctx.restore();
-  }
-  // expanding sonic rings (skip not-yet-launched staggered rings)
-  if (wave && e.rings) {
-    for (const ring of e.rings) {
-      if (ring.r <= 0) continue;
-      const k = clamp(1 - ring.r / (300 * s), 0, 1);
-      ctx.save();
-      ctx.strokeStyle = `rgba(255,42,133,${0.3 + 0.55 * k})`;
-      ctx.lineWidth = (10 * (1 - k * 0.5) + 3) * s;
-      ctx.beginPath(); ctx.arc(0, 0, ring.r, 0, TAU); ctx.stroke();
-      ctx.strokeStyle = `rgba(0,229,255,${0.2 + 0.5 * k})`;
-      ctx.lineWidth = 3 * s;
-      ctx.beginPath(); ctx.arc(0, 0, Math.max(3, ring.r - 9 * s), 0, TAU); ctx.stroke();
-      ctx.fillStyle = `rgba(255,213,74,${0.5 + 0.4 * k})`;
-      ctx.font = '700 ' + Math.round(16 * s) + 'px Fredoka, "Microsoft JhengHei", sans-serif';
-      for (let i = 0; i < 4; i++) {
-        const a = i * TAU / 4 + t * 2;
-        ctx.fillText('♪', Math.cos(a) * ring.r - 5, Math.sin(a) * ring.r + 5);
-      }
-      ctx.restore();
-    }
-  }
-  drawSh(ctx, 0, e.r + 11, e.r * 0.95);
-  ctx.save();
-  ctx.scale(s, s); // design-unit body — 1:1 with the scaled hitboxes
-  ctx.scale(flip, 1);
-  ctx.rotate(Math.sin(t * 3 + e.seed) * 0.08);
-  // tall white platform boots
-  ctx.fillStyle = flash ? '#fff' : '#f4f2ea';
-  ctx.beginPath(); ctx.roundRect(-11, 12, 9, 17, 3); ctx.roundRect(2, 12, 9, 17, 3); ctx.fill(); inkStroke(ctx, 2.4);
-  ctx.fillStyle = flash ? '#eee' : '#c9c2b2';
-  ctx.beginPath(); ctx.roundRect(-12, 26, 11, 4, 2); ctx.roundRect(1, 26, 11, 4, 2); ctx.fill(); inkStroke(ctx, 1.8);
-  // triangle-pattern mini skirt
-  ctx.fillStyle = flash ? '#fff' : '#ff2a85';
-  ctx.beginPath();
-  ctx.moveTo(-14, 2); ctx.lineTo(14, 2); ctx.lineTo(17, 15); ctx.lineTo(-17, 15);
-  ctx.closePath(); ctx.fill(); inkStroke(ctx, 2.8);
-  ctx.fillStyle = flash ? '#eee' : '#ffd1e6';
-  for (const tx of [-9, 0, 9]) { ctx.beginPath(); ctx.moveTo(tx - 4, 5); ctx.lineTo(tx + 4, 5); ctx.lineTo(tx, 12); ctx.closePath(); ctx.fill(); }
-  // white off-shoulder top
-  ctx.fillStyle = flash ? '#fff' : '#fdf6f0';
-  ctx.beginPath(); ctx.roundRect(-13, -14, 26, 18, 7); ctx.fill(); inkStroke(ctx, 2.8);
-  ctx.strokeStyle = flash ? '#ddd' : '#e6b07e'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(-12, -10); ctx.quadraticCurveTo(0, -14, 12, -10); ctx.stroke();
-  // arms — mic arm rises for the wave
-  const micUp = wtele || wave ? 6 : 0;
-  ctx.strokeStyle = flash ? '#fff' : '#f0c090'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(10, -8); ctx.lineTo(20, -22 - micUp); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-10, -8); ctx.lineTo(-16, 0); ctx.stroke();
-  // mic
-  ctx.save(); ctx.translate(20, -22 - micUp);
-  ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(-2, -2, 4, 12, 2); ctx.fill();
-  ctx.fillStyle = flash ? '#fff' : '#dfe6ee';
-  ctx.beginPath(); ctx.arc(0, -4, 4.5, 0, TAU); ctx.fill(); inkStroke(ctx, 1.8);
-  ctx.restore();
-  // head + twin tails
-  ctx.fillStyle = flash ? '#fff' : '#f0c090';
-  ctx.beginPath(); ctx.arc(0, -24, 10.5, 0, TAU); ctx.fill(); inkStroke(ctx, 2.8);
-  ctx.fillStyle = flash ? '#eee' : '#3a2a20';
-  for (const s of [-1, 1]) {
-    ctx.beginPath();
-    ctx.ellipse(s * 13, -22, 5, 11, s * 0.35 + Math.sin(t * 5 + s) * 0.1, 0, TAU);
-    ctx.fill(); inkStroke(ctx, 2.2);
-  }
-  ctx.fillStyle = flash ? '#333' : '#3a2a20';
-  ctx.beginPath(); ctx.arc(0, -26.5, 10.6, Math.PI * 1.02, Math.PI * 1.98); ctx.closePath(); ctx.fill();
-  // face — eyes, singing mouth, blush
-  ctx.fillStyle = INK;
-  ctx.beginPath(); ctx.arc(-3.5, -23, 1.7, 0, TAU); ctx.arc(3.5, -23, 1.7, 0, TAU); ctx.fill();
-  if (wave || wtele) {
-    ctx.beginPath(); ctx.arc(0, -19, 2.6, 0, TAU); ctx.fill();
-  } else {
-    ctx.strokeStyle = INK; ctx.lineWidth = 1.8;
-    ctx.beginPath(); ctx.arc(0, -21, 3, 0.3, Math.PI - 0.3); ctx.stroke();
-  }
-  ctx.fillStyle = 'rgba(255,110,140,0.4)';
-  ctx.beginPath(); ctx.arc(-7, -20, 2.6, 0, TAU); ctx.arc(7, -20, 2.6, 0, TAU); ctx.fill();
-  ctx.restore();
-}
-
-function drawJacky(ctx, e, t, flash) {
-  const s = e.bs; // design-unit body scale — target ring & cone share it 1:1
-  const flip = Math.cos(e.facing) < 0 ? -1 : 1;
-  const z = e.z || 0;
-  const ftele = e.phase === 'flurryTele', flurry = e.phase === 'flurry';
-  const ktele = e.phase === 'kickTele', fly = e.phase === 'flykick';
-  const ptele = e.phase === 'propTele', prop = e.phase === 'prop';
-  const flipPh = e.phase === 'flip';
-  // kick target ring — ground paint at the (possibly locked) target
-  if (ktele && e.tx !== undefined) {
-    const ox = e.tx - e.x, oy = e.ty - e.y;
-    const locked = e.phT <= 0.25;
-    const pk = 0.5 + 0.5 * Math.sin(t * (locked ? 30 : 14));
-    ctx.save();
-    ctx.strokeStyle = `rgba(255,196,0,${0.5 + 0.4 * pk})`;
-    ctx.lineWidth = 4; ctx.setLineDash([12, 8]);
-    ctx.beginPath(); ctx.arc(ox, oy, 112 * s, 0, TAU); ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.strokeStyle = `rgba(255,109,58,${0.45 + 0.4 * pk})`;
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(ox, oy, 112 * s * (0.35 + 0.65 * clamp(1 - e.phT / 0.55, 0, 1)), 0, TAU); ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(ox - 14 * s, oy); ctx.lineTo(ox + 14 * s, oy);
-    ctx.moveTo(ox, oy - 14 * s); ctx.lineTo(ox, oy + 14 * s);
-    ctx.stroke();
-    ctx.restore();
-  }
-  // punch cone telegraph (faint; the F3 overlay paints the exact cone)
-  if (ftele) {
-    ctx.save();
-    ctx.rotate(e.aim);
-    const pk = 0.5 + 0.5 * Math.sin(t * 22);
-    ctx.fillStyle = `rgba(255,196,0,${0.14 + 0.12 * pk})`;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.arc(0, 0, 122 * s, -0.42, 0.42);
-    ctx.closePath(); ctx.fill();
-    ctx.restore();
-  }
-  // shadow stays on the ground through leaps
-  drawSh(ctx, 0, e.r + 11, e.r * (1 - z / (300 * s)));
-  ctx.save();
-  ctx.translate(0, -z);
-  if (flipPh) {
-    ctx.translate(0, -10);
-    ctx.rotate(e.flipRot || 0);
-    ctx.translate(0, 10);
-  }
-  if (fly) ctx.rotate(0.25); // leaning leap pose
-  ctx.scale(s, s); // design-unit body — 1:1 with the scaled hitboxes
-  ctx.scale(flip, 1);
-  // legs
-  if (fly) {
-    // flying kick — one leg tucked, one extended
-    ctx.fillStyle = flash ? '#fff' : '#2b3040';
-    ctx.beginPath(); ctx.roundRect(-8, 8, 10, 13, 4); ctx.fill(); inkStroke(ctx, 2.4);
-    ctx.save(); ctx.rotate(-0.9);
-    ctx.beginPath(); ctx.roundRect(4, -4, 27, 9, 4); ctx.fill(); inkStroke(ctx, 2.4);
-    ctx.restore();
-    ctx.fillStyle = flash ? '#fff' : '#e8e2d0';
-    ctx.save(); ctx.rotate(-0.9);
-    ctx.beginPath(); ctx.roundRect(27, -5, 10, 11, 3); ctx.fill(); inkStroke(ctx, 2);
-    ctx.restore();
-  } else {
-    const sl = Math.sin(t * 8 + e.seed) * 2;
-    ctx.fillStyle = flash ? '#fff' : '#2b3040';
-    ctx.beginPath(); ctx.roundRect(-12, 9 + sl, 10, 15, 4); ctx.roundRect(2, 9 - sl, 10, 15, 4); ctx.fill(); inkStroke(ctx, 2.4);
-    ctx.fillStyle = flash ? '#fff' : '#e8e2d0';
-    ctx.beginPath(); ctx.roundRect(-14, 21, 13, 6, 3); ctx.roundRect(1, 21, 13, 6, 3); ctx.fill(); inkStroke(ctx, 2);
-  }
-  // tan jacket torso
-  ctx.fillStyle = flash ? '#fff' : '#d8a45c';
-  ctx.beginPath(); ctx.roundRect(-15, -13, 30, 25, 8); ctx.fill(); inkStroke(ctx, 3.2);
-  ctx.strokeStyle = flash ? '#ddd' : '#a06a2c'; ctx.lineWidth = 2.2;
-  ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(0, 10); ctx.stroke();
-  // arms per state
-  ctx.fillStyle = flash ? '#fff' : '#d8a45c';
-  if (flurry) {
-    // alternating punch extension
-    const side = e.punchSide || 1;
-    ctx.beginPath(); ctx.roundRect(6, -8 * side, 24, 8, 4); ctx.fill(); inkStroke(ctx, 2.4);
-    ctx.beginPath(); ctx.roundRect(-18, 2 * side, 10, 8, 4); ctx.fill(); inkStroke(ctx, 2.4);
-    ctx.fillStyle = flash ? '#fff' : '#e6b07e';
-    ctx.beginPath(); ctx.arc(32, -8 * side + 4, 5, 0, TAU); ctx.fill(); inkStroke(ctx, 2);
-  } else if (ptele || prop) {
-    // stool raised overhead
-    ctx.beginPath(); ctx.roundRect(-7, -32, 8, 22, 4); ctx.roundRect(6, -32, 8, 22, 4); ctx.fill(); inkStroke(ctx, 2.2);
-  } else {
-    // kung fu guard stance
-    ctx.beginPath(); ctx.roundRect(10, -10, 14, 7, 3.5); ctx.roundRect(-22, -2, 13, 7, 3.5); ctx.fill(); inkStroke(ctx, 2.2);
-    ctx.fillStyle = flash ? '#fff' : '#e6b07e';
-    ctx.beginPath(); ctx.arc(25, -6.5, 4.5, 0, TAU); ctx.fill(); inkStroke(ctx, 2);
-    ctx.beginPath(); ctx.arc(-23, 1.5, 4.5, 0, TAU); ctx.fill(); inkStroke(ctx, 2);
-  }
-  // head — bowl cut
-  ctx.fillStyle = flash ? '#fff' : '#e6b07e';
-  ctx.beginPath(); ctx.arc(0, -22, 10.5, 0, TAU); ctx.fill(); inkStroke(ctx, 2.8);
-  ctx.fillStyle = flash ? '#444' : '#241c16';
-  ctx.beginPath(); ctx.arc(0, -24, 10.8, Math.PI * 0.98, Math.PI * 2.02); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.roundRect(-10.8, -26.5, 21.6, 5, 2); ctx.fill();
-  // face
-  ctx.fillStyle = INK;
-  ctx.beginPath(); ctx.arc(-3.5, -21, 1.7, 0, TAU); ctx.arc(3.5, -21, 1.7, 0, TAU); ctx.fill();
-  ctx.strokeStyle = INK; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(-5, -16.5); ctx.lineTo(5, -16.5); ctx.stroke();
-  // red plastic stool held overhead
-  if (prop || ptele) {
-    ctx.save(); ctx.translate(0, -42);
-    ctx.fillStyle = flash ? '#fff' : '#e8232f';
-    ctx.beginPath(); ctx.roundRect(-10, -6, 20, 7, 3); ctx.fill(); inkStroke(ctx, 2.2);
-    ctx.strokeStyle = flash ? '#eee' : '#a01020'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(-7, 1); ctx.lineTo(-9, 8); ctx.moveTo(7, 1); ctx.lineTo(9, 8); ctx.stroke();
-    ctx.restore();
-  }
-  ctx.restore();
-}
-
-function drawSh(ctx, x, y, r, a = 0.32) {
-  ctx.fillStyle = `rgba(8,5,18,${a})`;
-  ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.36, 0, 0, TAU); ctx.fill();
-}
-
-/* jiangshi minions (drawn in entity pass from main) */
-export function drawMinion(ctx, m, t) {
-  const hop = Math.abs(Math.sin(m.hopT));
-  drawSh(ctx, m.x, m.y + 14, 12);
-  ctx.save(); ctx.translate(m.x, m.y - hop * 8);
-  // robe
-  ctx.fillStyle = '#2b3a67';
-  ctx.beginPath(); ctx.roundRect(-11, -8, 22, 24, 6); ctx.fill(); inkStroke(ctx, 3);
-  ctx.strokeStyle = '#ffc400'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(-11, 2); ctx.lineTo(11, 2); ctx.stroke();
-  // arms out
-  ctx.fillStyle = '#2b3a67';
-  ctx.beginPath(); ctx.roundRect(-24, -6, 14, 7, 3.5); ctx.roundRect(10, -6, 14, 7, 3.5); ctx.fill(); inkStroke(ctx, 2.4);
-  // head
-  ctx.fillStyle = '#9fd6a0';
-  ctx.beginPath(); ctx.arc(0, -16, 11, 0, TAU); ctx.fill(); inkStroke(ctx, 3);
-  // hat
-  ctx.fillStyle = '#1d1530';
-  ctx.beginPath(); ctx.roundRect(-12, -26, 24, 7, 3); ctx.fill(); inkStroke(ctx, 2.4);
-  ctx.beginPath(); ctx.roundRect(-6, -31, 12, 7, 3); ctx.fill(); inkStroke(ctx, 2.4);
-  ctx.fillStyle = '#ffc400';
-  ctx.beginPath(); ctx.arc(0, -31, 2.6, 0, TAU); ctx.fill();
-  // face: X eyes + tongue
-  ctx.strokeStyle = INK; ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(-7, -19); ctx.lineTo(-3, -15); ctx.moveTo(-3, -19); ctx.lineTo(-7, -15);
-  ctx.moveTo(3, -19); ctx.lineTo(7, -15); ctx.moveTo(7, -19); ctx.lineTo(3, -15);
-  ctx.stroke();
-  ctx.fillStyle = '#ff5c7a';
-  ctx.beginPath(); ctx.roundRect(-2.5, -11, 5, 7, 2.5); ctx.fill(); inkStroke(ctx, 1.8);
-  ctx.restore();
-}
+/* jiangshi minion - world-space pass from main.js (m carries its own
+   x/y); the registry module owns the body art. */
+export function drawMinion(ctx, m, t) { ASSETS.drawMinion(ctx, m, t); }
 
 export default { spawnEnemy, updateDirector, update, damageEnemy, applyAilment, updateBeams, drawBeams, draw, drawEnemy, drawMinion, bossBarInfo, drawBossGroundRings, drawBossOverlays, drawBossPointers, BOSS_META, DEFS, pushPickup, reserveXpSlot, canSpawnNonXp, isXpKind, nonXpDropMult, spawnRampProgress, currentSpawnInterval, dropPickups };

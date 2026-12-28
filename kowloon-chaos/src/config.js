@@ -27,19 +27,19 @@ export const CFG = {
     magnetRate: 0.016,   // base magnet drop chance (× dropRate × time decay)
     jadeRate: 0.06,      // bonus jade roll on normal kills (× dropRate) — XP, decay-EXEMPT
     refreshRate: 0.003,  // ★ extremely rare +1 Card Refresh badge (× dropRate × time decay)
-    /* ★ Time-scaled utility decay — bun / xiaolongbao / magnet / refresh
+    shieldRate: 0.005,   // recover one shield (× dropRate × time decay)
+    /* ★ Time-scaled utility decay — bun / xiaolongbao / magnet / refresh / shield
        rolls taper from ×1 at run start down to ×nonXpDropMinMult the moment
        the spawn interval reaches enemy.spawnFloor (~468s at the default
        0.0016 ramp), then hold. XP coins and jade are EXEMPT, so late-game
        density thins the clutter without ever taxing the leveling curve. */
-    nonXpDropMinMult: 0.25, // floor multiplier for non-XP utility drops at spawnFloor
+    nonXpDropMinMult: 0.5, // minimum multiplier for non-XP utility drops at spawnFloor
     bunHeal: 30,         // pineapple-bun heal amount
     pickupCap: 320,      // hard cap on live pickups
     /* ★ XP headroom at the cap — non-XP utility drops soft-stop at
-       pickupCap − xpReserve, and any pickup that still needs room at the
-       hard cap merges a nearby XP pair (XP conserved) or evicts the oldest
-       non-XP pickup FIRST, so new XP from dying foes is never silently
-       swallowed by a street full of uncollected buns. */
+       pickupCap − xpReserve. At the hard cap, nearby XP pairs merge or the
+       oldest non-XP pickup is evicted; if only XP remains, two XP pickups
+       merge without loss so a crowded street never erases earned XP. */
     xpReserve: 48,       // pickup slots reserved for XP / jade drops
     xpMergeR: 150,       // same-kill XP coins within this radius consolidate
     coinSfxCd: 0.07,     // coin sfx retrigger throttle (s)
@@ -140,10 +140,10 @@ export const CFG = {
     eliteChance: 0.1,      // base elite roll
     eliteHp: 2,           // elite HP multiplier
     eliteXp: 6,             // elite XP multiplier
-    hpBase: 0.8,           // ★ global HP scale — keeps late game fast, not spongy
+    hpBase: 0.7,           // ★ global HP scale — keeps late game fast, not spongy
     hpRampPerMin: 0.20,     // uncapped HP growth per minute survived (was 0.22)
     dmgBaseMult: 1.65,       // 2.5× enemy damage from the start
-    dmgRampPerMin: 0.07,     // uncapped +10% damage multiplier per minute
+    dmgRampPerMin: 0.065,     // uncapped +10% damage multiplier per minute
     spdRampCap: 0.3,        // speed-ramp ceiling
     spawnBase: 1,        // first spawn tick interval (s)
     spawnRamp: 0.0016,      // interval shrink per second

@@ -467,20 +467,21 @@ the boss-death fanfare (they loot as elites).
 
 Regular enemies drop coins. Coin count is clamped to 3–6 based on XP. Elite enemies replace their first coin with a jade pickup.
 
-| Pickup | Base chance per regular kill | Time decay |
+| Pickup | Base chance per kill | Time decay |
 | --- | --- | --- |
 | Pineapple Bun | 1.4% × drop-rate multiplier | ×`nonXpDropMinMult` by spawnFloor |
 | Xiao Long Bao | 1.4% × drop-rate multiplier | ×`nonXpDropMinMult` by spawnFloor |
 | Magnet | 1.6% × drop-rate multiplier | ×`nonXpDropMinMult` by spawnFloor |
 | +1 Card Refresh | 0.3% × drop-rate multiplier | ×`nonXpDropMinMult` by spawnFloor |
+| Shield | 0.5% × drop-rate multiplier | ×`nonXpDropMinMult` by spawnFloor |
 | Bonus jade | 6% × drop-rate multiplier | none — XP exempt |
 
-Regular Pineapple Bun and Xiao Long Bao rolls do not apply to elite enemies.
+Pineapple Bun and Xiao Long Bao rolls do not apply to elite enemies. Shield pickups restore one missing shield; collecting one at max shields has no effect.
 
 ### Time-scaled utility decay
 
-Bun / Xiao Long Bao / Magnet / Refresh rolls are multiplied by a factor that tapers from ×1 at run start down to
-`CFG.economy.nonXpDropMinMult` (0.25) the moment the spawn interval reaches `CFG.enemy.spawnFloor` (~468s at the
+Bun / Xiao Long Bao / Magnet / Refresh / Shield rolls are multiplied by a factor that tapers from ×1 at run start down to
+`CFG.economy.nonXpDropMinMult` (0.5) the moment the spawn interval reaches `CFG.enemy.spawnFloor` (~468s at the
 default 0.0016 ramp), then holds. Coins and jade ride untouched, so late-game density thins the clutter without
 ever taxing the leveling curve. `spawnRampProgress(G)` in `enemies.js` is the single source of the ramp ratio
 (`currentSpawnInterval` feeds the wave director too — one formula, one truth).
@@ -488,14 +489,14 @@ ever taxing the leveling curve. `spawnRampProgress(G)` in `enemies.js` is the si
 ### Pickup cap and XP priority
 
 Every world pickup enters through `pushPickup()` — the single entry point. Below `CFG.economy.pickupCap` (320) it
-appends; at the cap it first frees a slot: two XP coins within `CFG.economy.xpMergeR` (150) merge into one
-higher-value coin (total XP conserved exactly), else the oldest non-XP pickup is evicted. Non-XP utility drops
-soft-stop at `pickupCap − xpReserve` (320 − 48 = 272), so coins and jade always keep dedicated headroom — a full
-street of uncollected buns can never starve the XP stream of dying enemies.
+appends; at the cap, nearby XP pickups merge first, then the oldest non-XP pickup is evicted. If the field contains
+only XP, two XP pickups merge even when far apart; their combined value is preserved (including jade). Non-XP
+utility drops soft-stop at `pickupCap − xpReserve` (320 − 48 = 272), so uncollected utility drops cannot crowd out
+the XP stream from dying enemies.
 
 ### Universal magnet
 
 A Magnet pickup attracts **every live pickup on the field** — coins, jade, Pineapple Buns, Xiao Long Bao,
-red-pocket chests, Refresh badges and stray magnets alike — all riding the same zero-gravity
+shield pickups, red-pocket chests, Refresh badges and stray magnets alike — all riding the same zero-gravity
 `CFG.economy.magnetPull` / `magnetMaxSpd` direct-homing vector into the player. Chests are not herded by the
 passive magnet range, but they grab generously from `CFG.economy.chestGrabR` (200).

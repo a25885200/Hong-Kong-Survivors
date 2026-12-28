@@ -47,7 +47,7 @@ function makeG() {
   return {
     state: 'play', time: 0, kills: 0, hitstop: 0, hitstopCd: 0,
     player: p, enemies: [], pickups: [], minions: [], puddles: [], caltrops: [], cages: [],
-    ebeams: [], shaz: [], props: [],
+    ebeams: [], shaz: [], props: [], zaps: [],
     vortex: null, stove: null, wall: null, orb: { ang: 0 }, primaryFx: [],
     boss: null, bossDuo: null, bossIntro: null, bossIntroT: 0,
     dir: { spawnT: 1e9, nextBoss: 0, bossCount: 0 },

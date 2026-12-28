@@ -451,7 +451,7 @@ function updatePickups(dt) {
       G.pickups.splice(i, 1);
       switch (pk.kind) {
         case 'coin': addXp(pk.val || 1); if (G.coinCd <= 0) { A.sfx('coin'); G.coinCd = 0.07; } break;
-        case 'jade': addXp(5); A.sfx('coin'); Particles.sparks(p.x, p.y - 20, '#00e676', 5, 200); break;
+        case 'jade': addXp(pk.val || CFG.xp.jadeVal); A.sfx('coin'); Particles.sparks(p.x, p.y - 20, '#00e676', 5, 200); break;
         case 'bun':
           p.hp = Math.min(p.maxHp, p.hp + 30);
           A.sfx('bun');
@@ -462,10 +462,19 @@ function updatePickups(dt) {
           A.sfx('bun');
           Particles.sparks(p.x, p.y - 20, '#fff0cc', 5, 150);
           break;
+        case 'shield':
+          if (p.shield < G.stats.maxShield) {
+            p.shield++;
+            p.shT = 0;
+            A.sfx('clink');
+            Particles.ring(p.x, p.y, '#00e5ff', 52, 4);
+            Particles.callout(p.x, p.y - 44, '+1 SHIELD', '#00e5ff');
+          }
+          break;
         case 'magnet':
           /* ★ Universal suction — EVERY live pickup on the field joins the
              stream: coins, jade, pineapple buns 菠蘿包, xiaolongbao 小籠包,
-             red-pocket chests, refresh badges and stray magnets alike (the
+             shield pickups, red-pocket chests, refresh badges and stray magnets alike (the
              grabbed magnet is already spliced above). All of them ride the
              same zero-g magnetPull / magnetMaxSpd vector into the player. */
           for (const q of G.pickups) magnetize(q);
