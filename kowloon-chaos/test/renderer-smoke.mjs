@@ -150,7 +150,7 @@ for (const kind of kinds) {
   drawPickup(ctx, { kind, x: 500, y: 500, seed: 1.7, magnet: false, vx: 0, vy: 0, val: 3 }, 1.4);
   pkOps += ctx.__count() - before;
 }
-ok(pkOps > 7 * 12, `all 7 pickup kinds drawn (${pkOps} ops)`);
+ok(pkOps >= 7 * 4, `all 7 cached pickup kinds drawn (${pkOps} ops)`);
 const c9 = ctx.__count();
 drawPickup(ctx, { kind: 'coin', x: 500, y: 500, seed: 0.4, magnet: true, vx: 600, vy: 200 }, 1.4);
 ok(ctx.__count() - c9 > 8, 'magnet streak branch drawn');

@@ -42,7 +42,7 @@
         with the draw pass), so the blast pops foes radiating outward.
     F3 draws every live collider for alignment verification.
    ============================================================ */
-import { TAU, clamp, rand, randi, pick, dist, dist2, angDiff, rollFractionalCount, Pool, getViewBounds, inView } from './engine.js';
+import { TAU, clamp, rand, randi, pick, dist, dist2, angDiff, rollFractionalCount, Pool, enemyCandidates, getViewBounds, inView } from './engine.js';
 import { CFG } from './config.js';
 import { Particles } from './particles.js';
 import E from './enemies.js';
@@ -223,7 +223,7 @@ export const W = {
       // Old Ox cleaver: +5% attack speed per nearby bleeding foe
       if (wpn === 6) {
         let nb = 0;
-        for (const e of G.enemies) if (e.hp > 0 && e.bleedT > 0 && dist2(e.x, e.y, p.x, p.y) < 320 * 320) nb++;
+        for (const e of enemyCandidates(G, p.x, p.y, 320)) if (e.hp > 0 && e.bleedT > 0 && dist2(e.x, e.y, p.x, p.y) < 320 * 320) nb++;
         rateMul *= 1 + Math.min(0.5, nb * 0.05);
       }
 
@@ -251,7 +251,7 @@ export const W = {
       for (let i = G.stove.beams.length - 1; i >= 0; i--) { const bm = G.stove.beams[i]; bm.t -= dt; if (bm.t <= 0) G.stove.beams.splice(i, 1); }
       if (G.stove.cd <= 0 && G.stove.t > 0) {
         let best = null, bd = 505; // ★ longer stove targeting range
-        for (const e of G.enemies) { const d = dist(e.x, e.y, G.stove.x, G.stove.y); if (d < bd) { bd = d; best = e; } }
+        for (const e of enemyCandidates(G, G.stove.x, G.stove.y, bd)) { const d = dist(e.x, e.y, G.stove.x, G.stove.y); if (d < bd) { bd = d; best = e; } }
         if (best) {
           G.stove.cd = 0.5;
           const ang = Math.atan2(best.y - G.stove.y, best.x - G.stove.x);
@@ -259,12 +259,12 @@ export const W = {
           G.stove.beams.push({ ang, t: 0.16, len: Math.min(bd, 505) });
           E.damageEnemy(G, best, this.skillDmg(G, 1, WEAPONS[1].r2), { src: 'stove', weapon: 1, ang: ang + Math.PI, kb: 0.4 });
           const sp = 76 * aoeM(G); // ★ wider splash
-          for (const e2 of G.enemies) if (e2 !== best && dist2(e2.x, e2.y, best.x, best.y) < sp * sp) E.damageEnemy(G, e2, this.skillDmg(G, 1, 8 / 9), { src: 'stove', weapon: 1, ang: Math.atan2(best.y - e2.y, best.x - e2.x), kb: 0.3 });
+          for (const e2 of enemyCandidates(G, best.x, best.y, sp)) if (e2 !== best && dist2(e2.x, e2.y, best.x, best.y) < sp * sp) E.damageEnemy(G, e2, this.skillDmg(G, 1, 8 / 9), { src: 'stove', weapon: 1, ang: Math.atan2(best.y - e2.y, best.x - e2.x), kb: 0.3 });
           /* "More Spirits" summon stacks: the turret snipes extra foes */
           let ex = rollFractionalCount(G.stats.summons || 0);
           while (ex-- > 0) {
             let nb = null, nd = 505 * 505;
-            for (const e of G.enemies) {
+            for (const e of enemyCandidates(G, G.stove.x, G.stove.y, 505)) {
               if (e === best || e.hp <= 0) continue;
               const d2 = dist2(e.x, e.y, G.stove.x, G.stove.y);
               if (d2 < nd) { nd = d2; nb = e; }
@@ -293,7 +293,7 @@ export const W = {
       const nf = G.novaFx;
       nf.t += dt;
       const wr = this._novaRadius(nf);
-      for (const e of G.enemies) {
+      for (const e of enemyCandidates(G, nf.x, nf.y, wr)) {
         if (e.hp <= 0 || nf.hit.has(e)) continue;
         if (dist2(e.x, e.y, nf.x, nf.y) < (wr + e.r) * (wr + e.r)) {
           nf.hit.add(e);
@@ -433,7 +433,7 @@ export const W = {
     f._dbgLo = lo; f._dbgHi = hi; f._dbgAng = angNow;
     const mid = (lo + hi) / 2, half = (hi - lo) / 2 + 0.02;
     const rI = f.rInner, rO = f.rOuter;
-    for (const e of G.enemies) {
+    for (const e of enemyCandidates(G, pl.x, pl.y, rO)) {
       if (e.hp <= 0 || f.hit.has(e)) continue;
       const dx = e.x - pl.x, dy = e.y - pl.y;
       const d = Math.hypot(dx, dy);
@@ -570,7 +570,7 @@ export const W = {
         Particles.ring(ix, iy, '#e8e2d2', 120 * ao2, 8);
         Particles.sparks(ix, iy - 6, '#c9a06a', 5, 240); // wood chips
         const cr = 120 * ao2; // == the drawn shockwave ring radius
-        for (const e of gg.enemies) {
+        for (const e of enemyCandidates(gg, ix, iy, cr)) {
           if (e.hp <= 0) continue;
           if (dist(e.x, e.y, ix, iy) < cr + e.r) {
             E.damageEnemy(gg, e, ff.base, { src: 'stool', weapon: 5, ang: Math.atan2(pl.y - e.y, pl.x - e.x), kb: 2.2, heavy: true });
@@ -649,7 +649,7 @@ export const W = {
         const pl = gg.player;
         const ext = W._dusterExt(ff, ff.impact / ff.life); // == WL at the snap frame
         const dx = Math.cos(ff.aim), dy = Math.sin(ff.aim);
-        for (const e of gg.enemies) {
+        for (const e of enemyCandidates(gg, pl.x, pl.y, ext)) {
           if (e.hp <= 0) continue;
           const rx = e.x - pl.x, ry = e.y - pl.y;
           const along = rx * dx + ry * dy;
@@ -804,13 +804,13 @@ export const W = {
       Particles.ring(p.x, p.y, '#ffc400', 90, 7);
     } else if (wpn === 2) {
       let best = null, bh = -1;
-      for (const e of G.enemies) { const d = dist(e.x, e.y, p.x, p.y); if (d < 750 && e.hp > bh) { bh = e.hp; best = e; } }
+      for (const e of enemyCandidates(G, p.x, p.y, 750)) { const d = dist(e.x, e.y, p.x, p.y); if (d < 750 && e.hp > bh) { bh = e.hp; best = e; } }
       if (!best) best = { x: clamp(G.mouseWX, 60, 3540), y: clamp(G.mouseWY, 60, 2640) };
       const cx = clamp(best.x, 60, 3540), cy = clamp(best.y, 60, 2640);
       const cr = 192 * aoeM(G); // ★ bigger Bagua Cage
       G.cages.push({ x: cx, y: cy, r: cr, t: 5 });
       // capture test uses the cage's drawn ellipse metric (rx=r, ry=0.82r)
-      for (const e of G.enemies) {
+      for (const e of enemyCandidates(G, cx, cy, cr)) {
         const qdx = (e.x - cx) / cr, qdy = (e.y - cy) / (cr * 0.82);
         if (qdx * qdx + qdy * qdy < 1) e.cagedT = 5;
       }
@@ -826,7 +826,7 @@ export const W = {
       Particles.ring(p.x, p.y + 8, '#e8f6ff', sr * 0.66, 6);
       Particles.callout(p.x, p.y - 48, 'SLAP!', '#59b7ff');
       Particles.smoke(p.x, p.y + 12, 6);
-      for (const e of G.enemies) {
+      for (const e of enemyCandidates(G, p.x, p.y, sr)) {
         const d = dist(e.x, e.y, p.x, p.y);
         if (d < sr + e.r) {
           const a = Math.atan2(e.y - p.y, e.x - p.x);
@@ -858,7 +858,7 @@ export const W = {
       Particles.ring(fx, fy, '#3ddc84', cr, 7);
       Particles.fizz(fx, fy, 9);
       Particles.steam(fx, fy, 3);
-      for (const e of G.enemies) {
+      for (const e of enemyCandidates(G, fx, fy, cr)) {
         if (e.hp <= 0 || dist(e.x, e.y, fx, fy) >= cr + e.r) continue;
         const ang = Math.atan2(fy - e.y, fx - e.x);
         E.damageEnemy(G, e, this.skillDmg(G, 7, 10 / WEAPONS[7].dmg), { src: 'frenzy', weapon: 7, ang, kb: 1.1 });
@@ -873,7 +873,7 @@ export const W = {
         const a = sa + Math.PI + rand(-0.9, 0.9);
         Particles.smoke(gx + Math.cos(a) * rand(40, 160), gy + Math.sin(a) * rand(40, 160), 1, 'rgba(255,190,225,0.5)');
       }
-      for (const e of G.enemies) {
+      for (const e of enemyCandidates(G, gx, gy, gr)) {
         if (dist(e.x, e.y, gx, gy) < gr + e.r) {
           const a = Math.atan2(e.y - gy, e.x - gx);
           e.kx += Math.cos(a) * 620; e.ky += Math.sin(a) * 620;
@@ -894,7 +894,7 @@ export const W = {
     Particles.ring(p.x, p.y, '#ffd7dc', gr * 0.65, 6);
     Particles.callout(p.x, p.y - 50, 'K.O.!', '#e53950');
     let execs = 0;
-    for (const e of G.enemies) {
+    for (const e of enemyCandidates(G, p.x, p.y, gr)) {
       if (e.hp <= 0) continue;
       const d = dist(e.x, e.y, p.x, p.y);
       if (d < gr + e.r) {
@@ -935,13 +935,13 @@ export const W = {
     T.t -= dt; T.cd -= dt;
     if (T.t <= 0) { G.tornado = null; return; }
     let best = null, bd = 560 * 560;
-    for (const e of G.enemies) { if (e.hp <= 0) continue; const d = dist2(e.x, e.y, T.x, T.y); if (d < bd) { bd = d; best = e; } }
+    for (const e of enemyCandidates(G, T.x, T.y, 560)) { if (e.hp <= 0) continue; const d = dist2(e.x, e.y, T.x, T.y); if (d < bd) { bd = d; best = e; } }
     if (best) {
       const a = Math.atan2(best.y - T.y, best.x - T.x);
       T.x += Math.cos(a) * 95 * dt; T.y += Math.sin(a) * 95 * dt;
     }
     // vacuum small foes (★ wider pull radius)
-    for (const e of G.enemies) {
+    for (const e of enemyCandidates(G, T.x, T.y, 335 * ao)) {
       if (e.hp <= 0 || e.r > 26 || e.boss) continue;
       const d = dist(e.x, e.y, T.x, T.y);
       if (d < 335 * ao && d > 22) {
@@ -965,7 +965,7 @@ export const W = {
       const used = new Set();
       for (let k = 0; k < chains; k++) {
         let nb = null, nd = 280 * 280;
-        for (const e of G.enemies) {
+        for (const e of enemyCandidates(G, cx, cy, 280)) {
           if (e.hp <= 0 || used.has(e)) continue;
           const d = dist2(e.x, e.y, cx, cy);
           if (d < nd) { nd = d; nb = e; }
@@ -1012,7 +1012,7 @@ export const W = {
           if (pr.fuseT <= 0) { this._grenadeBurst(G, pr); continue; }
         }
         if (pr.kind === 'bottle') {
-          for (const e of G.enemies) {
+          for (const e of enemyCandidates(G, pr.x, pr.y, pr.r)) {
             if (e.hp > 0 && dist2(pr.x, pr.y, e.x, e.y) < (e.r + pr.r) * (e.r + pr.r)) {
               this._land(G, pr);
               break;
@@ -1042,7 +1042,7 @@ export const W = {
       if (pr.kind === 'gold') {
         if (!pr.tgt || pr.tgt.hp <= 0) {
           let nb = null, nd = 520 * 520;
-          for (const e of G.enemies) { if (e.hp <= 0) continue; const d = dist2(e.x, e.y, pr.x, pr.y); if (d < nd) { nd = d; nb = e; } }
+          for (const e of enemyCandidates(G, pr.x, pr.y, 520)) { if (e.hp <= 0) continue; const d = dist2(e.x, e.y, pr.x, pr.y); if (d < nd) { nd = d; nb = e; } }
           pr.tgt = nb;
         }
         if (pr.tgt) {
@@ -1116,7 +1116,7 @@ export const W = {
           }
         }
       } else {
-        for (const e of G.enemies) {
+        for (const e of enemyCandidates(G, pr.x, pr.y, pr.r)) {
           if (e.hp <= 0) continue;
           // a piercing projectile only bites each foe once per flight
           if (pr.hit && pr.hit.indexOf(e) !== -1 && PIERCE_KINDS.has(pr.kind)) continue;
@@ -1217,7 +1217,7 @@ export const W = {
       Particles.smoke(pr.x, pr.y, 7, 'rgba(190,120,40,0.5)');
       Particles.steam(pr.x, pr.y, 4);
       Particles.callout(pr.x, pr.y - 30, 'BOOM!', '#ff6d1f');
-      for (const e of G.enemies) {
+      for (const e of enemyCandidates(G, pr.x, pr.y, cr)) {
         const d = dist(e.x, e.y, pr.x, pr.y);
         if (d < cr + e.r) {
           const fall = 1 - (d / (cr + e.r)) * 0.45;
@@ -1233,7 +1233,7 @@ export const W = {
       Particles.ring(pr.x, pr.y, '#ff4d5e', cr * 0.69, 6);
       Particles.smoke(pr.x, pr.y, 5);
       Particles.callout(pr.x, pr.y - 34, 'CLANG!', '#e8e2d2');
-      for (const e of G.enemies) {
+      for (const e of enemyCandidates(G, pr.x, pr.y, cr)) {
         const d = dist(e.x, e.y, pr.x, pr.y);
         if (d < cr + e.r) {
           E.damageEnemy(G, e, this.skillDmg(G, 5, WEAPONS[5].r1), { src: 'chair', weapon: 5, ang: Math.atan2(pr.y - e.y, pr.x - e.x), kb: 2.0, heavy: true });

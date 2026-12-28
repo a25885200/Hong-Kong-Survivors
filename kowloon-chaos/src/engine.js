@@ -120,6 +120,54 @@ export function inView(x, y, r, bounds) {
   return x + r >= bounds.left && x - r <= bounds.right && y + r >= bounds.top && y - r <= bounds.bottom;
 }
 
+/* Reusable broad phase for local enemy interactions. Candidates stay in
+   original enemy-array order; callers still apply their exact hit tests. */
+export class EnemySpatialGrid {
+  constructor(width, height, cellSize = 128) {
+    this.cellSize = cellSize;
+    this.cols = Math.ceil(width / cellSize);
+    this.rows = Math.ceil(height / cellSize);
+    this.cells = Array.from({ length: this.cols * this.rows }, () => []);
+    this.scratch = [];
+    this.maxRadius = 0;
+  }
+  build(enemies) {
+    for (const cell of this.cells) cell.length = 0;
+    this.maxRadius = 0;
+    for (let i = 0; i < enemies.length; i++) {
+      const enemy = enemies[i];
+      if (enemy.hp <= 0) continue;
+      enemy._gridOrder = i;
+      this.maxRadius = Math.max(this.maxRadius, enemy.r || 0);
+      const x = clamp(Math.floor(enemy.x / this.cellSize), 0, this.cols - 1);
+      const y = clamp(Math.floor(enemy.y / this.cellSize), 0, this.rows - 1);
+      this.cells[y * this.cols + x].push(enemy);
+    }
+  }
+  query(x, y, radius) {
+    const pad = radius + this.maxRadius + this.cellSize;
+    const minX = clamp(Math.floor((x - pad) / this.cellSize), 0, this.cols - 1);
+    const maxX = clamp(Math.floor((x + pad) / this.cellSize), 0, this.cols - 1);
+    const minY = clamp(Math.floor((y - pad) / this.cellSize), 0, this.rows - 1);
+    const maxY = clamp(Math.floor((y + pad) / this.cellSize), 0, this.rows - 1);
+    const candidates = this.scratch;
+    candidates.length = 0;
+    for (let cy = minY; cy <= maxY; cy++) {
+      const row = cy * this.cols;
+      for (let cx = minX; cx <= maxX; cx++) {
+        const cell = this.cells[row + cx];
+        for (let i = 0; i < cell.length; i++) candidates.push(cell[i]);
+      }
+    }
+    candidates.sort((a, b) => a._gridOrder - b._gridOrder);
+    return candidates;
+  }
+}
+
+export function enemyCandidates(G, x, y, radius) {
+  return G.enemyGrid ? G.enemyGrid.query(x, y, radius) : G.enemies;
+}
+
 /* Squash-and-stretch spring (per entity). Impulse with kick(). */
 export function makeSpring() { return { x: 1, y: 1, vx: 0, vy: 0 }; }
 export function springStep(s, dt, k = 170, d = 13) {

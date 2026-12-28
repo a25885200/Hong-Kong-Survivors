@@ -1752,11 +1752,26 @@ export function drawPlayer(ctx, G, p, t) {
 /* ============================================================
    PICKUPS
    ============================================================ */
-export function drawPickup(ctx, pk, t) {
+const pickupSprites = new Map();
+const PICKUP_SPRITE_SIZE = 96;
+
+function pickupSprite(kind) {
+  let sprite = pickupSprites.get(kind);
+  if (sprite) return sprite;
+  sprite = document.createElement('canvas');
+  sprite.width = sprite.height = PICKUP_SPRITE_SIZE * 2;
+  const spriteCtx = sprite.getContext('2d');
+  spriteCtx.scale(2, 2);
+  drawPickup(spriteCtx, { kind, x: PICKUP_SPRITE_SIZE / 2, y: PICKUP_SPRITE_SIZE / 2, seed: 0, magnet: false, vx: 0, vy: 0, val: 1 }, 0, true);
+  pickupSprites.set(kind, sprite);
+  return sprite;
+}
+
+export function drawPickup(ctx, pk, t, renderSprite = false) {
   const bob = Math.sin(t * 4 + pk.seed) * 3;
   ctx.save(); ctx.translate(pk.x, pk.y + bob);
   // magnet streak — motion trail opposite travel while being pulled in
-  if (pk.magnet) {
+  if (!renderSprite && pk.magnet) {
     const sp = Math.hypot(pk.vx, pk.vy);
     if (sp > 80) {
       ctx.save(); ctx.rotate(Math.atan2(pk.vy, pk.vx));
@@ -1766,6 +1781,23 @@ export function drawPickup(ctx, pk, t) {
       ctx.beginPath(); ctx.moveTo(-11, 0); ctx.lineTo(-11 - Math.min(40, sp * 0.024), 0); ctx.stroke();
       ctx.restore();
     }
+  }
+  if (!renderSprite) {
+    if (pk.kind === 'coin') ctx.scale(Math.max(0.25, Math.abs(Math.cos(t * 5 + pk.seed))), 1);
+    else if (pk.kind === 'jade') ctx.rotate(Math.sin(t * 3 + pk.seed) * 0.2);
+    else if (pk.kind === 'shield') {
+      const pulse = 1 + Math.sin(t * 5 + pk.seed) * 0.06;
+      ctx.scale(pulse, pulse);
+    } else if (pk.kind === 'magnet') ctx.rotate(Math.sin(t * 3 + pk.seed) * 0.25);
+    else if (pk.kind === 'chest') ctx.translate(0, -Math.abs(Math.sin(t * 5 + pk.seed)) * 6);
+    else if (pk.kind === 'refresh') {
+      const pulse = 1 + Math.sin(t * 6 + pk.seed) * 0.07;
+      ctx.rotate(t * 1.9 + pk.seed);
+      ctx.scale(pulse, pulse);
+    }
+    ctx.drawImage(pickupSprite(pk.kind), -PICKUP_SPRITE_SIZE / 2, -PICKUP_SPRITE_SIZE / 2, PICKUP_SPRITE_SIZE, PICKUP_SPRITE_SIZE);
+    ctx.restore();
+    return;
   }
   switch (pk.kind) {
     case 'coin': {

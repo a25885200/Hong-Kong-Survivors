@@ -83,7 +83,7 @@ export function spawnEnemy(G, type, x, y, opts = {}) {
   const EN = CFG.enemy;
   const d = DEFS[type] || SB.SUPER_DEFS[type];
   if (!d) return null;
-  if (G.enemies.length > EN.cap && !d.boss) return null;
+  if (G.enemies.length >= EN.cap && !d.boss) return null;
   const m = 1 + G.time / 60 * EN.hpRampPerMin;
   const elite = opts.elite || (Math.random() < EN.eliteChance && !d.boss);
   const e = {
@@ -268,7 +268,7 @@ export function updateDirector(G, dt) {
   if (dir.spawnT <= 0) {
     const t = G.time;
     dir.spawnT = currentSpawnInterval(G);
-    const n = 1 + Math.floor(t / EN.spawnPer);
+    const n = Math.min(1 + Math.floor(t / EN.spawnPer), Math.max(0, EN.cap - G.enemies.length));
     for (let i = 0; i < n; i++) {
       const pos = ringPos(G);
       spawnEnemy(G, weightedType(G), pos.x + rand(-30, 30), pos.y + rand(-30, 30));
@@ -286,7 +286,8 @@ export function updateDirector(G, dt) {
     const slot = dir.bossCount % 5;
     const kind = slot < 4 ? BR.normal[slot] : BR.superboss[cyc % BR.superboss.length];
     const pos = ringPos(G);
-    const hpMul = 1 + dir.bossCount * EN.bossHpStep;
+    // Keep the first boss at baseline while escalating later encounters super-linearly.
+    const hpMul = 1 + dir.bossCount * EN.bossHpStep + Math.pow(dir.bossCount, 1.85);
     dir.bossCount++; dir.nextBoss += EN.bossEvery;
     if (kind === 'duo') {
       const dm = metaFor('duo');

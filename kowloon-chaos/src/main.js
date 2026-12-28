@@ -2,7 +2,7 @@
    MAIN — boot, game state, player physics, pickups, XP draft,
    fixed-timestep loop, draw orchestration.
    ============================================================ */
-import { TAU, clamp, lerp, rand, randi, pick, dist, dist2, angDiff, Input, Camera, ARENA, getViewBounds, inView, makeSpring, springStep, springKick } from './engine.js';
+import { TAU, clamp, lerp, rand, randi, pick, dist, dist2, angDiff, Input, Camera, ARENA, EnemySpatialGrid, enemyCandidates, getViewBounds, inView, makeSpring, springStep, springKick } from './engine.js';
 import { CFG, weightedPick, getEffectiveArmor } from './config.js';
 import A from './audio.js';
 import { Particles } from './particles.js';
@@ -23,7 +23,7 @@ const STEP = 1 / 60;
 const G = {
   state: 'menu', time: 0, kills: 0, hitstop: 0, hitstopCd: 0, dbgBoxes: false, startWpn: 0,
   bossKills: 0, lastRunId: null, lastRunRank: 0, runSubmitted: false, // leaderboard telemetry + single-submit guard
-  player: null, enemies: [], pickups: [], minions: [], puddles: [], ebeams: [], props: [],
+  player: null, enemies: [], enemyGrid: new EnemySpatialGrid(ARENA.w, ARENA.h), pickups: [], minions: [], puddles: [], ebeams: [], props: [],
   vortex: null, stove: null, wall: null, cages: [], orb: { ang: 0 },
   primaryFx: [], // live per-weapon melee animation objects (weapons.js choreography bank)
   boss: null, dir: { spawnT: 1.2, nextBoss: 120, bossCount: 0 },
@@ -68,6 +68,7 @@ function reset() {
   G.player.slot = 0;
   G.player.wpn = G.startWpn;
   G.enemies.length = 0; G.pickups.length = 0; G.minions.length = 0;
+  G.enemyGrid.build(G.enemies);
   G.puddles.length = 0; G.ebeams.length = 0; G.cages.length = 0;
   G.vortex = null; G.stove = null; G.wall = null; G.boss = null;
   G.bossDuo = null; G.bossIntro = null; G.bossIntroT = 0;
@@ -146,7 +147,7 @@ function hurtPlayer(dmg, fromEnemy = false) {
     A.sfx('clang');
     Particles.ring(p.x, p.y, '#ff4d5e', 150, 9);
     Particles.callout(p.x, p.y - 44, '反擊!', '#ff4d5e');
-    for (const e of G.enemies) {
+    for (const e of enemyCandidates(G, p.x, p.y, 188 * aoeM(G))) {
       if (e.hp <= 0) continue;
       if (dist(e.x, e.y, p.x, p.y) < 188 * aoeM(G) + e.r) { // ★ wider counter-bash (aoeM floors negative aoe at 0)
         E.damageEnemy(G, e, W.skillDmg(G, 5, 40 / 34), { src: 'bash', weapon: 5, ang: Math.atan2(p.y - e.y, p.x - e.x), kb: 1.8 });
@@ -160,7 +161,7 @@ G.hurt = hurtPlayer;
 function dashSweep(dmg) {
   const p = G.player;
   const dmgMul = Math.max(0, G.stats.dmg); // negative dmg stat = whiff, never heal-on-sweep
-  for (const e of G.enemies) {
+  for (const e of enemyCandidates(G, p.x, p.y, 46 * aoeM(G))) {
     if (e.hp <= 0 || e.dashCd > 0) continue;
     if (dist(e.x, e.y, p.x, p.y) < e.r + 46 * aoeM(G)) { // ★ wider MTR dash sweep
       e.dashCd = 0.5;
@@ -178,7 +179,7 @@ function updatePlayer(dt) {
     p.aim = Math.atan2(G.mouseWY - p.y, G.mouseWX - p.x);
   } else {
     let bd = 900 * 900, best = null;
-    for (const e of G.enemies) {
+    for (const e of enemyCandidates(G, p.x, p.y, 900)) {
       if (e.hp <= 0) continue;
       const d = dist2(e.x, e.y, p.x, p.y);
       if (d < bd) { bd = d; best = e; }
@@ -213,7 +214,7 @@ function updatePlayer(dt) {
     p.whirlT -= dt;
     p.spin += dt * 26;
     p.vx = Math.cos(p.whirlAng) * 950; p.vy = Math.sin(p.whirlAng) * 950;
-    for (const e of G.enemies) {
+    for (const e of enemyCandidates(G, p.x, p.y, 92 * aoeM(G))) {
       if (e.hp <= 0 || e.dashCd > 0) continue;
       if (dist(e.x, e.y, p.x, p.y) < e.r + 92 * aoeM(G)) { // ★ wider whirlwind blade
         e.dashCd = 0.22;
@@ -288,7 +289,7 @@ function updateMinions(dt) {
     m.t -= dt; m.hopT += dt * 9; m.atkCd -= dt;
     if (m.t <= 0) { Particles.smoke(m.x, m.y, 3); G.minions.splice(i, 1); continue; }
     let best = null, bd = 560 * 560;
-    for (const e of G.enemies) {
+    for (const e of enemyCandidates(G, m.x, m.y, 560)) {
       if (e.hp <= 0) continue;
       const d = dist2(e.x, e.y, m.x, m.y);
       if (d < bd) { bd = d; best = e; }
@@ -308,6 +309,7 @@ function updateMinions(dt) {
 }
 
 /* ---------------- pickups ---------------- */
+const collectedPickups = [];
 function addXp(n) {
   const p = G.player;
   /* Octopus Wisdom stacks multiply every pickup. A negative xpGain (debt
@@ -354,9 +356,9 @@ function grantPocketWeapon() {
 /* Consolation payout — belt full / whole roster owned. */
 function redPocketPayout() {
   const p = G.player;
-  p.hp = Math.min(p.maxHp, p.hp + 50);
-  addXp(Math.max(15, Math.round(p.xpNext * 0.3)));
-  for (let i = 0; i < 10; i++) {
+  p.hp = Math.min(p.maxHp, p.hp + 35);
+  addXp(Math.max(15, Math.round(p.xpNext * 0.12)));
+  for (let i = 0; i < 8; i++) {
     const a = rand(TAU), d = rand(18, 60);
     /* pushPickup, not a raw push: this runs INSIDE the descending pickup
        loop (chest grab), and a merge/evict splice below the cursor can only
@@ -413,6 +415,7 @@ function endReveal() {
 
 function updatePickups(dt) {
   const p = G.player;
+  collectedPickups.length = 0;
   G.coinCd -= dt;
   /* ★ Zero-g magnetise: kill the scatter velocity and launch the pickup
      straight down the vector to the player — no arc, no orbit-in spiral. */
@@ -426,6 +429,7 @@ function updatePickups(dt) {
   };
   for (let i = G.pickups.length - 1; i >= 0; i--) {
     const pk = G.pickups[i];
+    if (pk._collected) continue;
     pk.t += dt;
     if (!pk.magnet) {
       pk.x += pk.vx * dt; pk.y += pk.vy * dt;
@@ -448,51 +452,58 @@ function updatePickups(dt) {
     if (!pk.magnet && pk.kind !== 'chest' && d < G.stats.magnet) magnetize(pk);
     const grab = pk.kind === 'chest' ? CFG.economy.chestGrabR : CFG.economy.grabR;
     if (d < grab) {
-      G.pickups.splice(i, 1);
-      switch (pk.kind) {
-        case 'coin': addXp(pk.val || 1); if (G.coinCd <= 0) { A.sfx('coin'); G.coinCd = 0.07; } break;
-        case 'jade': addXp(pk.val || CFG.xp.jadeVal); A.sfx('coin'); Particles.sparks(p.x, p.y - 20, '#00e676', 5, 200); break;
-        case 'bun':
-          p.hp = Math.min(p.maxHp, p.hp + 30);
-          A.sfx('bun');
-          Particles.callout(p.x, p.y - 44, '+30 菠蘿包', '#ffc400');
-          break;
-        case 'xiaolongbao':
-          p.xiaolongbaoT += CFG.economy.xiaolongbaoDuration;
-          A.sfx('bun');
-          Particles.sparks(p.x, p.y - 20, '#fff0cc', 5, 150);
-          break;
-        case 'shield':
-          if (p.shield < G.stats.maxShield) {
-            p.shield++;
-            p.shT = 0;
-            A.sfx('clink');
-            Particles.ring(p.x, p.y, '#00e5ff', 52, 4);
-            Particles.callout(p.x, p.y - 44, '+1 SHIELD', '#00e5ff');
-          }
-          break;
-        case 'magnet':
-          /* ★ Universal suction — EVERY live pickup on the field joins the
-             stream: coins, jade, pineapple buns 菠蘿包, xiaolongbao 小籠包,
-             shield pickups, red-pocket chests, refresh badges and stray magnets alike (the
-             grabbed magnet is already spliced above). All of them ride the
-             same zero-g magnetPull / magnetMaxSpd vector into the player. */
-          for (const q of G.pickups) magnetize(q);
-          A.sfx('magnet');
-          Particles.callout(p.x, p.y - 44, '吸!, 全部!', '#00e5ff');
-          Particles.ring(p.x, p.y, '#00e5ff', 135, 6); // acquisition shockwave
-          break;
-        case 'refresh':
-          /* ★ Prismatic +1 Card Refresh badge — a draft reroll charge. */
-          G.cardRefreshes++;
-          A.sfx('refresh');
-          Particles.callout(p.x, p.y - 48, '⟳ +1 REFRESH', '#ffd54a');
-          Particles.ring(p.x, p.y, '#ffd54a', 120, 6);
-          Particles.sparks(p.x, p.y - 16, '#ffc400', 8, 240);
-          break;
-        case 'chest': redPocket(); break;
-      }
+      pk._collected = true;
+      collectedPickups.push(pk);
+      if (pk.kind === 'magnet') for (const q of G.pickups) if (!q._collected) magnetize(q);
     }
+  }
+  let write = 0;
+  for (let i = 0; i < G.pickups.length; i++) {
+    const pk = G.pickups[i];
+    if (pk._collected) delete pk._collected;
+    else G.pickups[write++] = pk;
+  }
+  G.pickups.length = write;
+  for (const pk of collectedPickups) collectPickup(pk, p);
+  collectedPickups.length = 0;
+}
+
+function collectPickup(pk, p) {
+  switch (pk.kind) {
+    case 'coin': addXp(pk.val || 1); if (G.coinCd <= 0) { A.sfx('coin'); G.coinCd = 0.07; } break;
+    case 'jade': addXp(pk.val || CFG.xp.jadeVal); A.sfx('coin'); Particles.sparks(p.x, p.y - 20, '#00e676', 5, 200); break;
+    case 'bun':
+      p.hp = Math.min(p.maxHp, p.hp + 30);
+      A.sfx('bun');
+      Particles.callout(p.x, p.y - 44, '+30 菠蘿包', '#ffc400');
+      break;
+    case 'xiaolongbao':
+      p.xiaolongbaoT += CFG.economy.xiaolongbaoDuration;
+      A.sfx('bun');
+      Particles.sparks(p.x, p.y - 20, '#fff0cc', 5, 150);
+      break;
+    case 'shield':
+      if (p.shield < G.stats.maxShield) {
+        p.shield++;
+        p.shT = 0;
+        A.sfx('clink');
+        Particles.ring(p.x, p.y, '#00e5ff', 52, 4);
+        Particles.callout(p.x, p.y - 44, '+1 SHIELD', '#00e5ff');
+      }
+      break;
+    case 'magnet':
+      A.sfx('magnet');
+      Particles.callout(p.x, p.y - 44, '吸!, 全部!', '#00e5ff');
+      Particles.ring(p.x, p.y, '#00e5ff', 135, 6);
+      break;
+    case 'refresh':
+      G.cardRefreshes++;
+      A.sfx('refresh');
+      Particles.callout(p.x, p.y - 48, '⟳ +1 REFRESH', '#ffd54a');
+      Particles.ring(p.x, p.y, '#ffd54a', 120, 6);
+      Particles.sparks(p.x, p.y - 16, '#ffc400', 8, 240);
+      break;
+    case 'chest': redPocket(); break;
   }
 }
 
@@ -576,8 +587,8 @@ const UPGS = [
   { id: 'pspeed', icon: 'pspeed', name: 'High Velocity', cn: '超音速彈道', rarity: 0, has: g => g.belt.some(w => CFG.projWeapons.includes(w)),
     desc: '<b>+18% projectile velocity</b> — rounds fly hotter across the market — <i>stacks!</i>',
     apply: g => { g.stats.projSpeed += CFG.projSpeed.perStack; } },
-  { id: 'xpgain', icon: 'xpgain', name: 'Octopus Wisdom', cn: '章魚智慧', rarity: 1,
-    desc: '<b>+15% XP gained</b> from every pickup — <i>stacks!</i>', apply: g => { g.stats.xpGain += CFG.xpGain.perStack; } },
+  { id: 'xpgain', icon: 'xpgain', name: 'Octopus Wisdom', cn: '章魚智慧', rarity: 2,
+    desc: '<b>+10% XP gained</b> from every pickup — <i>stacks!</i>', apply: g => { g.stats.xpGain += CFG.xpGain.perStack; } },
   { id: 'droprate', icon: 'droprate', name: 'Lucky Sweep', cn: '執到手軟', rarity: 1,
     desc: '<b>+20% drop rate</b> from defeated foes — <i>stacks!</i>', apply: g => { g.stats.dropRate += CFG.dropRate.perStack; } },
   { id: 'ailchance', icon: 'crit', name: 'Keen Trigger', cn: '狀態連發', rarity: 1,
@@ -811,6 +822,7 @@ function tick(dt) {
       G.time += dt;
       if (G.bossIntroT > 0) G.bossIntroT -= dt;
       E.updateDirector(G, dt);
+      G.enemyGrid.build(G.enemies);
       updatePlayer(dt);
       W.update(G, dt);
       E.update(G, dt);
@@ -891,7 +903,7 @@ function draw(t) {
   ents.length = 0;
   for (const e of G.enemies) if (inView(e.x, e.y, e.r + 24, bounds)) ents.push(entRef(e.y, 0, e));
   for (const m of G.minions) if (inView(m.x, m.y, m.r + 24, bounds)) ents.push(entRef(m.y, 2, m));
-  for (const pk of G.pickups) if (inView(pk.x, pk.y, 32, bounds)) ents.push(entRef(pk.y, 3, pk));
+  for (const pk of G.pickups) if (inView(pk.x, pk.y, 48, bounds)) ents.push(entRef(pk.y, 3, pk));
   ents.push(entRef(p.y + 2, 1, p));
   ents.sort((a, b) => a.y - b.y);
   for (const en of ents) {

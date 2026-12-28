@@ -10,10 +10,10 @@ import { rand } from './engine.js';
 export const CFG = {
   /* ---------------- XP curve & pickups ---------------- */
   xp: {
-    // ★ snappier curve — ~35% less XP per level so drafts flow fast
-    next: lv => Math.floor(5 + lv * 2.6 + Math.pow(lv, 1.45)),
-    jadeVal: 5,        // jade pickup XP value
-    guillCoinVal: 2,   // guillotine-execute bonus coin value
+    // A steeper exponent slows late-game leveling while keeping early levels quick.
+    next: lv => Math.floor(5 + lv * 2.8 + Math.pow(lv, 1.62)),
+    jadeVal: 5,
+    guillCoinVal: 2,
   },
   economy: {
     coinDiv: 2,          // coins per kill ≈ round(xp / coinDiv)
@@ -111,7 +111,7 @@ export const CFG = {
     capPerStack: 2,      // cap growth per summon stack
     stoveBeams: 1,       // extra stove turret beams per summon stack
   },
-  xpGain: { perStack: 0.2 },
+  xpGain: { perStack: 0.1 },
   dropRate: { perStack: 0.3 },
 
   /* ---------------- weapon → player stat synergies ---------------
@@ -136,45 +136,42 @@ export const CFG = {
 
   /* ---------------- enemy pacing ---------------- */
   enemy: {
-    cap: 800,               // live enemy count cap (not an HP cap)
-    eliteChance: 0.1,      // base elite roll
-    eliteHp: 2,           // elite HP multiplier
+    cap: 700,               // live enemy count cap (not an HP cap)
+    eliteChance: 0.12,      // base elite roll
+    eliteHp: 2.5,           // elite HP multiplier
     eliteXp: 6,             // elite XP multiplier
     hpBase: 0.7,           // ★ global HP scale — keeps late game fast, not spongy
-    hpRampPerMin: 0.20,     // uncapped HP growth per minute survived (was 0.22)
+    hpRampPerMin: 0.24,     // uncapped HP growth per minute survived
     dmgBaseMult: 1.65,       // 2.5× enemy damage from the start
-    dmgRampPerMin: 0.065,     // uncapped +10% damage multiplier per minute
-    spdRampCap: 0.3,        // speed-ramp ceiling
+    dmgRampPerMin: 0.085,    // uncapped damage growth per minute
+    spdRampCap: 0.35,       // speed-ramp ceiling
     spawnBase: 1,        // first spawn tick interval (s)
     spawnRamp: 0.0016,      // interval shrink per second
     spawnFloor: 0.25,       // fastest spawn interval (s)
     spawnPer: 95,           // seconds per extra enemy per tick
     bossEvery: 120,         // boss cadence (s)
-    bossHpStep: 3,         // HP step per prior boss encounter
+    bossHpStep: 3,       // HP step per prior boss encounter
     bossHpMult: 2.3,          // all boss HP multiplier
-    /* ★ SUPER BOSS escalation tier — every 5th encounter of the rotation
-       is a Super Boss. HP stacks ON TOP of bossHpMult × bossHpStep, so a
-       Super Boss is a genuine 3-4× wall next to a same-count normal boss;
-       damage / speed get their own modest multipliers so the fight reads
-       as heavier, not just longer. */
-    superBossHpMult: 2.2,
-    superBossDmgMult: 1.35,
-    superBossSpdMult: 1.12,
+    /* Every fifth encounter is a Super Boss with additional HP, damage,
+       and speed multipliers on top of the encounter escalation. */
+    superBossHpMult: 7.5,
+    superBossDmgMult: 1.45,
+    superBossSpdMult: 1.15,
     /* ---------------- boss ailment resistance ----------------
        Bosses shave incoming crowd control so they can never be perma-
        stunned / perma-fearlocked / instant-melted by stacking DoTs —
        while dedicated ailment builds still land reduced versions.
        Each entry is the FRACTION of incoming chance / duration /
        effectiveness removed on the boss tier it guards:
-         bossResist      — every normal boss (40% across the board)
-         superBossResist — Super Bosses only (65% across the board)
+         bossResist      — every normal boss (45% across the board)
+         superBossResist — Super Bosses only (70% across the board)
        Applied in enemies.js applyAilment() at the single roll point:
          chance   ×= (1 − chance)     duration ×= (1 − duration)
          effect   ×= (1 − effect)     (DoT dps, curse amp, chain amp)
        The HUD boss bar grows a shield badge whenever a boss carries
        resistance, so players SEE why their status bars tick down fast. */
-    bossResist: { chance: 0.4, duration: 0.4, effect: 0.4 },
-    superBossResist: { chance: 0.65, duration: 0.65, effect: 0.65 },
+    bossResist: { chance: 0.45, duration: 0.45, effect: 0.45 },
+    superBossResist: { chance: 0.7, duration: 0.7, effect: 0.7 },
   },
 
   /* ---------------- ordered boss rotation ----------------
