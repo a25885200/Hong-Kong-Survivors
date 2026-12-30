@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="x-ua-compatible" content="IE=chrome">
+    <title>Kowloon Chaos Server</title>
+    <hta:application id="KowloonServer" applicationname="Kowloon Chaos Server" border="thin" borderstyle="normal"
+        caption="yes" maximizebutton="yes" minimizebutton="yes" showintaskbar="yes" singleinstance="yes" sysmenu="no"
+        selection="no" contextmenu="no" scroll="no" windowstate="normal" />
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        body {
+            font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+            background: #0d1117;
+            color: #edf2f8;
+            font-size: 13px;
+        }
+
+        .app {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            min-width: 760px;
+            min-height: 500px;
+            background: #0d1117;
+        }
+
+        .topbar {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 70px;
+            padding: 13px 20px;
+            border-bottom: 1px solid #252e3b;
+            background: #151b24;
+        }
+
+        h1 {
+            margin: 1px 0 4px;
+            font-size: 18px;
+            line-height: 22px;
+            font-weight: 600;
+            letter-spacing: .2px;
+        }
+
+        .subtitle {
+            color: #8e9bad;
+            font-size: 11px;
+        }
+
+        .top-status {
+            position: absolute;
+            right: 20px;
+            top: 19px;
+            padding: 7px 12px;
+            border: 1px solid #354252;
+            border-radius: 14px;
+            background: #1b2430;
+            color: #cad3df;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            margin-right: 7px;
+            border-radius: 50%;
+            background: #8290a1;
+            vertical-align: 1px;
+        }
+
+        .dot.running {
+            background: #37d996;
+        }
+
+        .dot.starting {
+            background: #f4c95d;
+        }
+
+        .dot.stopping {
+            background: #ff916f;
+        }
+
+        .dot.error {
+            background: #ff6678;
+        }
+
+        .main {
+            position: absolute;
+            top: 70px;
+            right: 0;
+            bottom: 32px;
+            left: 0;
+            padding: 14px;
+        }
+
+        .panel {
+            position: absolute;
+            top: 14px;
+            bottom: 14px;
+            border: 1px solid #283342;
+            background: #151b24;
+        }
+
+        .settings {
+            left: 14px;
+            width: 320px;
+            padding: 12px;
+            overflow-x: hidden;
+            overflow-y: auto;
+        }
+
+        .console-panel {
+            left: 348px;
+            right: 14px;
+            overflow: hidden;
+        }
+
+        .section-title {
+            margin: 0 0 3px;
+            font-size: 14px;
+            font-weight: 600;
+            color: #f3f6fa;
+        }
+
+        .section-help {
+            margin: 0 0 8px;
+            color: #8795a8;
+            font-size: 11px;
+            line-height: 14px;
+        }
+
+        .label {
+            display: block;
+            margin: 7px 0 3px;
+            color: #aab6c6;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        input,
+        select {
+            display: block;
+            width: 88%;
+            height: 18px;
+            border: 1px solid #354253;
+            border-radius: 4px;
+            background: #0e141c;
+            color: #edf2f8;
+            padding: 5px 8px;
+            font-family: inherit;
+            font-size: 12px;
+        }
+
+        select {
+            height: 25px;
+            padding: 2px 5px;
+        }
+
+        .input-row {
+            position: relative;
+        }
+
+        .input-row input {
+            width: 82%;
+        }
+
+        input:focus,
+        select:focus {
+            outline: none;
+            border-color: #5ca5ff;
+        }
+
+        input:disabled {
+            color: #8491a2;
+            background: #171e28;
+        }
+
+        .browse {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 30px;
+            height: 30px;
+            padding: 0;
+            font-size: 15px;
+        }
+
+        .check-label {
+            display: block;
+            margin: 8px 0 0;
+            color: #bac5d2;
+            font-size: 11px;
+            font-weight: normal;
+        }
+
+        .check-label input {
+            display: inline-block;
+            width: 14px;
+            height: 14px;
+            margin: 0 6px 0 0;
+            vertical-align: -3px;
+        }
+
+        .buttons {
+            margin-top: 9px;
+            padding-top: 8px;
+            border-top: 1px solid #283342;
+            white-space: nowrap;
+        }
+
+        button {
+            height: 26px;
+            padding: 0 6px;
+            border: 1px solid #3b495a;
+            border-radius: 4px;
+            background: #222c39;
+            color: #eaf0f7;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 11px;
+        }
+
+        button:hover {
+            background: #2c3949;
+        }
+
+        button:disabled {
+            filter: alpha(opacity=45);
+            opacity: .45;
+            cursor: default;
+        }
+
+        .start {
+            min-width: 60px;
+            background: #167849;
+            border-color: #218c5d;
+            font-weight: 600;
+        }
+
+        .start:hover {
+            background: #1b8d56;
+        }
+
+        .stop {
+            background: #702f35;
+            border-color: #91414a;
+        }
+
+        .stop:hover {
+            background: #88363d;
+        }
+
+        .close {
+            background: #252b34;
+        }
+
+        .stats {
+            height: 58px;
+            margin-top: 9px;
+            overflow: hidden;
+            white-space: nowrap;
+        }
+
+        .stat {
+            float: left;
+            display: block;
+            width: 25%;
+            height: 42px;
+            margin-right: 1%;
+            padding: 5px 4px;
+            border: 1px solid #2c3745;
+            border-radius: 4px;
+            background: #10161e;
+        }
+
+        .stat-name {
+            color: #8594a8;
+            font-size: 8px;
+            font-weight: 600;
+            letter-spacing: .3px;
+            text-transform: uppercase;
+        }
+
+        .stat-value {
+            margin-top: 3px;
+            color: #e4ebf4;
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .console-head {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 55px;
+            padding: 10px 14px;
+            border-bottom: 1px solid #293544;
+            background: #171e28;
+        }
+
+        .console-title {
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .console-subtitle {
+            margin-top: 3px;
+            color: #8593a6;
+            font-size: 10px;
+        }
+
+        .console-actions {
+            position: absolute;
+            top: 13px;
+            right: 13px;
+        }
+
+        .console-actions button {
+            height: 28px;
+            min-width: 62px;
+            margin-left: 5px;
+            padding: 0 9px;
+            font-size: 11px;
+        }
+
+        #console {
+            position: absolute;
+            top: 55px;
+            right: 0;
+            bottom: 0;
+            left: 0;
+            margin: 0;
+            overflow: auto;
+            padding: 13px 15px;
+            color: #c7d2df;
+            background: #0c1118;
+            font-family: Consolas, "Courier New", monospace;
+            font-size: 12px;
+            line-height: 19px;
+            white-space: normal;
+            word-break: break-all;
+        }
+
+        .console-line {
+            display: block;
+            min-height: 19px;
+        }
+
+        .statusbar {
+            position: absolute;
+            right: 0;
+            bottom: 0;
+            left: 0;
+            height: 32px;
+            padding: 8px 16px;
+            border-top: 1px solid #252e3b;
+            background: #121821;
+            color: #8997a9;
+            font-size: 11px;
+        }
+
+        #urlLink {
+            position: absolute;
+            right: 16px;
+            color: #70b1ff;
+            text-decoration: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="app">
+        <div class="topbar">
+            <h1>Kowloon Chaos <span style="color:#63758b;font-weight:normal">/</span> Server Manager</h1>
+            <div class="subtitle">Local game server controls and live output</div>
+            <div class="top-status"><span id="statusDot" class="dot"></span><span id="statusText">Stopped</span></div>
+        </div>
+        <div class="main">
+            <div class="panel settings">
+                <div class="section-title">Server setup</div>
+                <div class="section-help">Configure the local server, then start it when ready.</div>
+                <span class="label">Port</span>
+                <input id="port" type="text" value="8765">
+
+                <span class="label">Node.js executable</span>
+                <div class="input-row">
+                    <input id="nodePath" type="text" value="J:\AI\env\node-v26.13.0-win-x64\node.exe">
+                    <button class="browse" id="browseNode" title="Browse for node.exe">...</button>
+                </div>
+
+                <span class="label">Server folder</span>
+                <div class="input-row">
+                    <input id="serverFolder" type="text">
+                    <button class="browse" id="browseFolder" title="Browse for server folder">...</button>
+                </div>
+
+                <span class="label">Browser</span>
+                <select id="browser">
+                    <option value="chrome">Google Chrome</option>
+                    <option value="edge">Microsoft Edge</option>
+                    <option value="default">Windows Default Browser</option>
+                </select>
+
+                <label class="check-label"><input id="openBrowser" type="checkbox">Open browser after start</label>
+
+                <div class="buttons">
+                    <button id="startBtn" class="start" onclick="startServer()">Start</button>
+                    <button id="restartBtn" onclick="restartServer()" disabled>Restart</button>
+                    <button id="stopBtn" class="stop" onclick="stopServer(true)" disabled>Stop</button>
+                    <button id="closeBtn" class="close" onclick="closeApplication()">Close</button>
+                </div>
+
+                <div class="stats">
+                    <div class="stat">
+                        <div class="stat-name">Connections</div>
+                        <div class="stat-value" id="connections">0</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-name">Process ID</div>
+                        <div class="stat-value" id="processId">--</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-name">Uptime</div>
+                        <div class="stat-value" id="uptime">--</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel console-panel">
+                <div class="console-head">
+                    <div class="console-title">Server output</div>
+                    <div class="console-subtitle">Live startup messages and runtime logs</div>
+                    <div class="console-actions">
+                        <button onclick="clearConsole()">Clear</button>
+                        <button onclick="openUrl()">Open</button>
+                    </div>
+                </div>
+                <div id="console"></div>
+            </div>
+        </div>
+        <div class="statusbar">
+            <span id="footerStatus">Ready</span>
+            <a id="urlLink" href="#" onclick="openUrl();return false;"></a>
+        </div>
+    </div>
+
+    <script language="JScript">
+        var shell = new ActiveXObject("WScript.Shell");
+        var fso = new ActiveXObject("Scripting.FileSystemObject");
+        var execObject = null;
+        var statusTimer = null;
+        var logTimer = null;
+        var connectionTimer = null;
+        var healthTimer = null;
+        var startedAt = null;
+        var pid = 0;
+        var logFile = "";
+        var launcherFile = "";
+        var hiddenLauncherFile = "";
+        var launcherScriptFile = "";
+        var readinessCheckRunning = false;
+        var readinessRetryTimer = null;
+        var readinessGeneration = 0;
+        var readinessTimeoutMs = 30000;
+        var lastReadinessError = "";
+        var logReadLength = 0;
+        var logReadErrorShown = false;
+        var serverReady = false;
+        var connectionErrorShown = false;
+        var connectionCheckRunning = false;
+        var healthCheckRunning = false;
+        var healthFailures = 0;
+
+        var htadir = unescape(location.pathname);
+        if (htadir.charAt(0) === "/" && htadir.charAt(2) === ":") htadir = htadir.slice(1);
+        var htaPath = htadir.replace(/\//g, "\\");
+        var htaFolder = htaPath.replace(/[^\\]+$/, "");
+
+        window.onload = function() {
+            document.getElementById("serverFolder").value = htaFolder.replace(/\\$/, "");
+            logFile = htaFolder + "Start-Server.log";
+            resizeTo(980, 620);
+            centerWindow();
+            appendConsole("Kowloon Chaos Server Manager ready.");
+            statusTimer = window.setInterval(updateStatus, 1000);
+        };
+
+        function centerWindow() {
+            try { window.moveTo((screen.availWidth - 980) / 2, (screen.availHeight - 620) / 2); } catch (e) { }
+        }
+
+        function quote(value) { return "\"" + String(value).replace(/"/g, "\"\"") + "\""; }
+        function vbsQuote(value) { return "\"" + String(value).replace(/"/g, "\"\"") + "\""; }
+        function jsStringLiteral(value) {
+            var text = String(value);
+            var result = "\"";
+            for (var i = 0; i < text.length; i++) {
+                var character = text.charAt(i);
+                var code = text.charCodeAt(i);
+                if (character === "\\") result += "\\\\";
+                else if (character === "\"") result += "\\\"";
+                else if (code < 32 || code > 126) result += "\\u" + ("0000" + code.toString(16)).slice(-4);
+                else result += character;
+            }
+            return result + "\"";
+        }
+
+        function isRunning() {
+            if (!execObject) return false;
+            try { return execObject.Status === 0; } catch (e) { return false; }
+        }
+
+        function setStatus(kind, text) {
+            document.getElementById("statusDot").className = "dot" + (kind ? " " + kind : "");
+            document.getElementById("statusText").innerText = text;
+        }
+
+        function appendConsole(text) {
+            var stamp = new Date();
+            var hh = ("0" + stamp.getHours()).slice(-2);
+            var mm = ("0" + stamp.getMinutes()).slice(-2);
+            var ss = ("0" + stamp.getSeconds()).slice(-2);
+            var lines = String(text).replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+            for (var i = 0; i < lines.length; i++) {
+                if (lines[i].length) appendConsoleLine("[" + hh + ":" + mm + ":" + ss + "] " + lines[i]);
+            }
+        }
+
+        function appendConsoleLine(text) {
+            var box = document.getElementById("console");
+            var line = document.createElement("div");
+            line.className = "console-line";
+            line.appendChild(document.createTextNode(text));
+            box.appendChild(line);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function clearConsole() { document.getElementById("console").innerHTML = ""; }
+
+        function validPort() {
+            var value = document.getElementById("port").value.replace(/^\s+|\s+$/g, "");
+            if (!/^\d+$/.test(value)) return false;
+            var port = parseInt(value, 10);
+            return port >= 1 && port <= 65535;
+        }
+
+        function resolveNodePath() {
+            var value = document.getElementById("nodePath").value.replace(/^\s+|\s+$/g, "");
+            if (!value) return "";
+            if (!/\.exe$/i.test(value) && fso.FolderExists(value)) value = value.replace(/\\$/, "") + "\\node.exe";
+            return value;
+        }
+
+        function runCommandAsync(command, callback) {
+            var outputPath = fso.BuildPath(shell.ExpandEnvironmentStrings("%TEMP%"), fso.GetTempName());
+            var wrappedCommand = "cmd.exe /d /c \"" + command + " > " + quote(outputPath) + " 2>&1\"";
+            window.setTimeout(function() {
+                var exitCode;
+                try {
+                    exitCode = shell.Run(wrappedCommand, 0, true);
+                } catch (e) {
+                    callback(-1, "", e.description || e.message);
+                    return;
+                }
+                var output = "";
+                try {
+                    if (!fso.FileExists(outputPath)) throw new Error("Command output was not captured.");
+                    var stream = fso.OpenTextFile(outputPath, 1, false, 0);
+                    output = stream.ReadAll();
+                    stream.Close();
+                    fso.DeleteFile(outputPath, true);
+                } catch (e) {
+                    callback(-1, "", e.description || e.message);
+                    return;
+                }
+                callback(exitCode, output, exitCode === 0 ? "" : output);
+            }, 10);
+        }
+
+        function getListeningPids(netstatText, port) {
+            var pids = [];
+            var seen = {};
+            var lines = netstatText.split(/\r?\n/);
+            var portText = String(port);
+
+            for (var i = 0; i < lines.length; i++) {
+                var match = lines[i].match(/^\s*TCP\s+(\S+)\s+(\S+)\s+LISTENING\s+(\d+)\s*$/i);
+                if (!match) continue;
+                var endpoint = match[1];
+                if (endpoint.substring(endpoint.lastIndexOf(":") + 1) !== portText) continue;
+                var processId = match[3];
+                if (processId !== "0" && !seen[processId]) {
+                    seen[processId] = true;
+                    pids.push(processId);
+                }
+            }
+            return pids;
+        }
+
+        function getNetstatCommand() {
+            return quote(shell.ExpandEnvironmentStrings("%SystemRoot%") + "\\System32\\netstat.exe") + " -ano -p tcp";
+        }
+
+        function freePort(port, callback) {
+            runCommandAsync(getNetstatCommand(), function(exitCode, output, errors) {
+                if (exitCode !== 0) {
+                    callback(new Error("netstat failed: " + errors));
+                    return;
+                }
+                var pids = getListeningPids(output, port);
+                if (!pids.length) {
+                    callback(null);
+                    return;
+                }
+                stopPortPids(port, pids, 0, callback);
+            });
+        }
+
+        function stopPortPids(port, pids, index, callback) {
+            if (index >= pids.length) {
+                runCommandAsync(getNetstatCommand(), function(exitCode, output, errors) {
+                    if (exitCode !== 0) {
+                        callback(new Error("Could not verify port " + port + ": " + errors));
+                        return;
+                    }
+                    var remaining = getListeningPids(output, port);
+                    callback(remaining.length ? new Error("Port " + port + " is still in use by PID " + remaining.join(", ") + ".") : null);
+                });
+                return;
+            }
+
+            var processId = pids[index];
+            appendConsole("Port " + port + " is in use by PID " + processId + "; stopping it...");
+            runCommandAsync("taskkill.exe /PID " + processId + " /T /F", function(exitCode, output, errors) {
+                if (exitCode === 0) {
+                    stopPortPids(port, pids, index + 1, callback);
+                    return;
+                }
+                runCommandAsync(getNetstatCommand(), function(checkCode, netstatText, checkErrors) {
+                    if (checkCode !== 0) {
+                        callback(new Error("Could not verify PID " + processId + " was stopped: " + checkErrors));
+                        return;
+                    }
+                    var stillListening = getListeningPids(netstatText, port);
+                    for (var i = 0; i < stillListening.length; i++) {
+                        if (stillListening[i] === processId) {
+                            callback(new Error("Could not stop PID " + processId + ". Try running the manager as administrator."));
+                            return;
+                        }
+                    }
+                    appendConsole("PID " + processId + " exited before taskkill completed.");
+                    stopPortPids(port, pids, index + 1, callback);
+                });
+            });
+        }
+
+        function startServer() {
+            if (isRunning()) { appendConsole("Server is already running."); return; }
+            if (!validPort()) { appendConsole("ERROR: Port must be between 1 and 65535."); alert("Invalid port."); return; }
+
+            var folder = document.getElementById("serverFolder").value.replace(/^\s+|\s+$/g, "");
+            var nodePath = resolveNodePath();
+            if (!fso.FileExists(folder + "\\server.mjs")) {
+                appendConsole("ERROR: server.mjs not found in " + folder);
+                alert("server.mjs was not found in the server folder.");
+                return;
+            }
+            if (!fso.FileExists(nodePath)) {
+                appendConsole("ERROR: Node.js executable not found: " + nodePath);
+                alert("Node.js executable was not found.");
+                return;
+            }
+
+            var port = document.getElementById("port").value.replace(/^\s+|\s+$/g, "");
+            setStatus("starting", "Starting...");
+            appendConsole("Preparing port " + port + "...");
+            document.getElementById("footerStatus").innerText = "Checking port...";
+            document.getElementById("port").disabled = true;
+            document.getElementById("nodePath").disabled = true;
+            document.getElementById("serverFolder").disabled = true;
+            document.getElementById("startBtn").disabled = true;
+            document.getElementById("restartBtn").disabled = true;
+            document.getElementById("stopBtn").disabled = true;
+
+            freePort(port, function(error) {
+                if (error) {
+                    setStoppedState();
+                    appendConsole("ERROR: Could not free port " + port + ": " + error.message);
+                    alert("Could not free port " + port + ".\r\n" + error.message);
+                    return;
+                }
+                launchServer(folder, nodePath, port);
+            });
+        }
+
+        function launchServer(folder, nodePath, port) {
+            try { if (fso.FileExists(logFile)) fso.DeleteFile(logFile, true); } catch (e) { }
+            logReadLength = 0;
+            logReadErrorShown = false;
+            connectionErrorShown = false;
+            lastReadinessError = "";
+
+            try {
+                var initialLog = fso.CreateTextFile(logFile, true, false);
+                initialLog.Close();
+                var launcherId = new Date().getTime() + "-" + Math.floor(Math.random() * 1000000);
+                launcherFile = shell.ExpandEnvironmentStrings("%TEMP%") + "\\kowloon-chaos-" + launcherId + ".cmd";
+                launcherScriptFile = shell.ExpandEnvironmentStrings("%TEMP%") + "\\kowloon-chaos-" + launcherId + ".js";
+                var nodeRunner = [
+                    'var childProcess = require("child_process");',
+                    'var fs = require("fs");',
+                    'var StringDecoder = require("string_decoder").StringDecoder;',
+                    'var log = fs.createWriteStream(' + jsStringLiteral(logFile) + ', { flags: "a" });',
+                    'var stdoutDecoder = new StringDecoder("utf8");',
+                    'var stderrDecoder = new StringDecoder("utf8");',
+                    'var finished = false;',
+                    'function writeLog(text) { if (text) log.write(Buffer.from(text, "utf16le")); }',
+                    'function finish(code) { if (finished) return; finished = true; writeLog(stdoutDecoder.end()); writeLog(stderrDecoder.end()); log.end(function() { process.exitCode = code; }); }',
+                    'function startServer() {',
+                    '  var child;',
+                    '  log.write(Buffer.from([0xff, 0xfe]));',
+                    '  try { child = childProcess.spawn(' + jsStringLiteral(nodePath) + ', ["server.mjs"], { cwd: ' + jsStringLiteral(folder) + ', env: Object.assign({}, process.env, { PORT: ' + jsStringLiteral(port) + ' }), windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }); }',
+                    '  catch (error) { writeLog("ERROR: " + (error.stack || error) + "\\r\\n"); finish(1); return; }',
+                    '  child.stdout.on("data", function(chunk) { writeLog(stdoutDecoder.write(chunk)); });',
+                    '  child.stderr.on("data", function(chunk) { writeLog(stderrDecoder.write(chunk)); });',
+                    '  child.once("error", function(error) { writeLog("ERROR: " + (error.stack || error) + "\\r\\n"); });',
+                    '  child.once("close", function(code) { finish(code === null ? 1 : code); });',
+                    '}',
+                    'log.once("open", startServer);',
+                    'log.once("error", function(error) { process.stderr.write("Could not open server log: " + error.message + "\\r\\n"); process.exitCode = 1; });'
+                ].join("\r\n");
+                var nodeRunnerStream = fso.CreateTextFile(launcherScriptFile, true, false);
+                nodeRunnerStream.Write(nodeRunner);
+                nodeRunnerStream.Close();
+
+                var launcherStream = fso.CreateTextFile(launcherFile, true, false);
+                launcherStream.WriteLine("@echo off");
+                launcherStream.WriteLine(quote(nodePath) + " " + quote(launcherScriptFile));
+                launcherStream.Close();
+                var command = "cmd.exe /d /c \"\"" + launcherFile + "\"\"";
+                hiddenLauncherFile = shell.ExpandEnvironmentStrings("%TEMP%") + "\\kowloon-chaos-" + launcherId + ".vbs";
+                var vbsStream = fso.CreateTextFile(hiddenLauncherFile, true, true);
+                vbsStream.WriteLine("Set launcherShell = CreateObject(\"WScript.Shell\")");
+                vbsStream.WriteLine("launcherShell.Run " + vbsQuote(command) + ", 0, True");
+                vbsStream.Close();
+                var wscriptPath = shell.ExpandEnvironmentStrings("%SystemRoot%") + "\\System32\\wscript.exe";
+                var hiddenCommand = quote(wscriptPath) + " //B //NoLogo " + quote(hiddenLauncherFile);
+
+                setStatus("starting", "Starting...");
+                appendConsole("Starting server on port " + port + "...");
+                document.getElementById("footerStatus").innerText = "Starting server...";
+
+                execObject = shell.Exec(hiddenCommand);
+                pid = execObject.ProcessID;
+                document.getElementById("processId").innerText = pid;
+                startedAt = new Date();
+                serverReady = false;
+                document.getElementById("restartBtn").disabled = false;
+                document.getElementById("stopBtn").disabled = false;
+                logTimer = window.setInterval(readLog, 750);
+                window.setTimeout(checkServerReady, 50);
+            } catch (e) {
+                execObject = null;
+                setStoppedState();
+                appendConsole("ERROR: Could not start server: " + (e.description || e.message));
+            }
+        }
+
+        function checkServerReady() {
+            if (!isRunning() || serverReady || readinessCheckRunning) return;
+            var port = document.getElementById("port").value;
+            var generation = readinessGeneration;
+            if (startedAt && (new Date() - startedAt) >= readinessTimeoutMs) {
+                reportReadinessFailure(port);
+                return;
+            }
+
+            readinessCheckRunning = true;
+            runCommandAsync(getNetstatCommand(), function(exitCode, output, errors) {
+                if (generation !== readinessGeneration) return;
+                readinessCheckRunning = false;
+                if (!isRunning() || serverReady) return;
+
+                if (exitCode === 0) {
+                    if (getListeningPids(output, port).length) {
+                        serverReady = true;
+                        setStatus("running", "Running");
+                        document.getElementById("stopBtn").disabled = false;
+                        appendConsole("Server is ready in " + (((new Date()) - startedAt) / 1000).toFixed(1) + "s: http://127.0.0.1:" + port);
+                        document.getElementById("footerStatus").innerText = "Server is running";
+                        document.getElementById("urlLink").innerText = "http://127.0.0.1:" + port;
+                        document.getElementById("urlLink").href = "http://127.0.0.1:" + port;
+                        connectionErrorShown = false;
+                        updateConnectionCount();
+                        connectionTimer = window.setInterval(updateConnectionCount, 5000);
+                        if (document.getElementById("openBrowser").checked) openUrl();
+                        return;
+                    }
+                    lastReadinessError = "No listener found on port " + port;
+                } else {
+                    lastReadinessError = errors || "netstat exited with code " + exitCode;
+                }
+
+                if (startedAt && (new Date() - startedAt) >= readinessTimeoutMs) {
+                    reportReadinessFailure(port);
+                    return;
+                }
+                readinessRetryTimer = window.setTimeout(function() {
+                    readinessRetryTimer = null;
+                    if (generation === readinessGeneration) checkServerReady();
+                }, 200);
+            });
+        }
+
+        function stopServer(showMessage) {
+            if (!execObject) { setStoppedState(); if (showMessage) appendConsole("Server is already stopped."); return; }
+            setStatus("stopping", "Stopping...");
+            appendConsole("Stopping server...");
+            document.getElementById("footerStatus").innerText = "Stopping server...";
+            try { if (pid) shell.Run("taskkill.exe /PID " + pid + " /T /F", 0, true); } catch (e) { }
+            try { execObject.Terminate(); } catch (e) { }
+            execObject = null;
+            pid = 0;
+            startedAt = null;
+            setStoppedState();
+            if (showMessage) appendConsole("Server stopped.");
+        }
+
+        function setStoppedState() {
+            clearReadinessCheck();
+            if (logTimer) window.clearInterval(logTimer);
+            if (connectionTimer) window.clearInterval(connectionTimer);
+            logTimer = null;
+            connectionTimer = null;
+            serverReady = false;
+            setStatus("", "Stopped");
+            document.getElementById("footerStatus").innerText = "Server stopped";
+            document.getElementById("urlLink").innerText = "";
+            document.getElementById("port").disabled = false;
+            document.getElementById("nodePath").disabled = false;
+            document.getElementById("serverFolder").disabled = false;
+            document.getElementById("startBtn").disabled = false;
+            document.getElementById("restartBtn").disabled = true;
+            document.getElementById("stopBtn").disabled = true;
+            document.getElementById("uptime").innerText = "--";
+            document.getElementById("processId").innerText = "--";
+            cleanupLauncherFiles();
+        }
+
+        function clearReadinessCheck() {
+            readinessGeneration++;
+            readinessCheckRunning = false;
+            if (readinessRetryTimer !== null) {
+                window.clearTimeout(readinessRetryTimer);
+                readinessRetryTimer = null;
+            }
+        }
+
+        function reportReadinessFailure(port) {
+            setStatus("error", "Not responding");
+            document.getElementById("footerStatus").innerText = "Server did not respond";
+            appendConsole("ERROR: Server did not listen on port " + port + " within " + (readinessTimeoutMs / 1000) + " seconds. " + (lastReadinessError || "No listener was detected."));
+        }
+
+        function cleanupLauncherFiles() {
+            try {
+                if (hiddenLauncherFile && fso.FileExists(hiddenLauncherFile)) fso.DeleteFile(hiddenLauncherFile, true);
+                if (launcherFile && fso.FileExists(launcherFile)) fso.DeleteFile(launcherFile, true);
+                if (launcherScriptFile && fso.FileExists(launcherScriptFile)) fso.DeleteFile(launcherScriptFile, true);
+            } catch (e) {
+                appendConsole("WARNING: Could not clean temporary launcher files: " + (e.description || e.message));
+            }
+            hiddenLauncherFile = "";
+            launcherFile = "";
+            launcherScriptFile = "";
+        }
+
+        function restartServer() {
+            if (!isRunning()) { startServer(); return; }
+            appendConsole("Restarting server...");
+            stopServer(false);
+            window.setTimeout(startServer, 700);
+        }
+
+        function readLog() {
+            if (!fso.FileExists(logFile)) return;
+            var stream = null;
+            try {
+                stream = fso.OpenTextFile(logFile, 1, false, -1);
+                var text = stream.ReadAll();
+                stream.Close();
+                stream = null;
+                var completeLength = text.lastIndexOf("\n") + 1;
+                if (completeLength < logReadLength) logReadLength = 0;
+                if (completeLength > logReadLength) {
+                    var added = text.substring(logReadLength, completeLength);
+                    logReadLength = completeLength;
+                    var lines = added.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+                    for (var i = 0; i < lines.length; i++) {
+                        if (lines[i].length) appendConsoleLine(lines[i]);
+                    }
+                }
+                logReadErrorShown = false;
+            } catch (e) {
+                if (stream) {
+                    try { stream.Close(); } catch (closeError) { }
+                }
+                if (!logReadErrorShown) {
+                    appendConsole("ERROR: Could not read server log: " + (e.description || e.message));
+                    logReadErrorShown = true;
+                }
+            }
+        }
+
+        function updateStatus() {
+            if (execObject && !isRunning()) {
+                execObject = null;
+                pid = 0;
+                startedAt = null;
+                setStoppedState();
+                appendConsole("Server process exited.");
+            }
+            if (startedAt) {
+                var seconds = Math.floor((new Date() - startedAt) / 1000);
+                var hh = Math.floor(seconds / 3600);
+                var mm = Math.floor((seconds % 3600) / 60);
+                var ss = seconds % 60;
+                document.getElementById("uptime").innerText =
+                    (hh ? hh + ":" : "") + ("0" + mm).slice(-2) + ":" + ("0" + ss).slice(-2);
+            }
+        }
+
+        function updateConnectionCount() {
+            if (!execObject) { document.getElementById("connections").innerText = "0"; return; }
+            if (connectionCheckRunning) return;
+            connectionCheckRunning = true;
+            var port = parseInt(document.getElementById("port").value, 10);
+            runCommandAsync(getNetstatCommand(), function(exitCode, output, errors) {
+                connectionCheckRunning = false;
+                if (!execObject) return;
+                if (exitCode !== 0) {
+                    document.getElementById("connections").innerText = "--";
+                    if (!connectionErrorShown) {
+                        appendConsole("ERROR: Could not refresh connection count: " + errors);
+                        connectionErrorShown = true;
+                    }
+                    return;
+                }
+                var count = 0;
+                var lines = output.split(/\r?\n/);
+                for (var i = 0; i < lines.length; i++) {
+                    var match = lines[i].match(/^\s*TCP\s+(\S+)\s+(\S+)\s+ESTABLISHED\s+\d+\s*$/i);
+                    if (match && match[1].substring(match[1].lastIndexOf(":") + 1) === String(port)) count++;
+                }
+                connectionErrorShown = false;
+                document.getElementById("connections").innerText = count;
+            });
+        }
+
+        function openUrl() {
+            var port = document.getElementById("port").value;
+            var url = "http://127.0.0.1:" + port;
+            var choice = document.getElementById("browser").value;
+            var opened = false;
+
+            if (choice === "chrome") {
+                var chromePaths = [
+                    shell.ExpandEnvironmentStrings("%ProgramFiles%") + "\\Google\\Chrome\\Application\\chrome.exe",
+                    shell.ExpandEnvironmentStrings("%ProgramFiles(x86)%") + "\\Google\\Chrome\\Application\\chrome.exe",
+                    shell.ExpandEnvironmentStrings("%LocalAppData%") + "\\Google\\Chrome\\Application\\chrome.exe"
+                ];
+                for (var i = 0; i < chromePaths.length; i++) {
+                    if (fso.FileExists(chromePaths[i])) {
+                        shell.Run(quote(chromePaths[i]) + " " + quote(url), 1, false);
+                        opened = true;
+                        break;
+                    }
+                }
+            } else if (choice === "edge") {
+                var edgePath = shell.ExpandEnvironmentStrings("%ProgramFiles(x86)%") + "\\Microsoft\\Edge\\Application\\msedge.exe";
+                if (!fso.FileExists(edgePath)) edgePath = shell.ExpandEnvironmentStrings("%ProgramFiles%") + "\\Microsoft\\Edge\\Application\\msedge.exe";
+                if (fso.FileExists(edgePath)) {
+                    shell.Run(quote(edgePath) + " " + quote(url), 1, false);
+                    opened = true;
+                }
+            }
+            if (!opened) shell.Run("rundll32.exe url.dll,FileProtocolHandler " + quote(url), 1, false);
+        }
+
+        function browseNode() {
+            try {
+                var shellApp = new ActiveXObject("Shell.Application");
+                var folder = shellApp.BrowseForFolder(0, "Select the Node.js installation folder", 0, 17);
+                if (folder) {
+                    var path = folder.Items().Item().Path;
+                    var exe = path + "\\node.exe";
+                    document.getElementById("nodePath").value = fso.FileExists(exe) ? exe : path;
+                }
+            } catch (e) { appendConsole("Browse could not be opened."); }
+        }
+
+        function browseFolder() {
+            try {
+                var shellApp = new ActiveXObject("Shell.Application");
+                var folder = shellApp.BrowseForFolder(0, "Select the server folder", 0, 17);
+                if (folder) document.getElementById("serverFolder").value = folder.Items().Item().Path;
+            } catch (e) { appendConsole("Browse could not be opened."); }
+        }
+
+        function closeApplication() {
+            if (isRunning()) stopServer(false);
+            window.close();
+        }
+
+        window.attachEvent("onbeforeunload", function() {
+            if (isRunning()) stopServer(false);
+        });
+
+        document.getElementById("browseNode").onclick = browseNode;
+        document.getElementById("browseFolder").onclick = browseFolder;
+    </script>
+</body>
+
+</html>
