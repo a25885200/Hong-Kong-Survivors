@@ -26,7 +26,15 @@ Play the hosted game at **https://kowloon-chaos.uncletims.net/**.
 
 ### Windows
 
-From the repository root:
+For a desktop server manager, open:
+
+```text
+kowloon-chaos\Start-Server.hta
+```
+
+The HTA launcher provides port, Node.js executable, and server-folder settings, plus Start, Restart, Stop, and Close controls. It can open Chrome, Edge, or the default browser after the server is ready and writes live output to `kowloon-chaos\Start-Server.log`.
+
+For a simple command-window server, run this from the repository root:
 
 ```bat
 start-server.bat
@@ -118,6 +126,8 @@ Additional test and playtest utilities are stored in `test/` and `playtest/`.
     ├── index.html            # Game page
     ├── styles.css            # Interface and menu styles
     ├── server.mjs            # Static server and leaderboard API
+    ├── Start-Server.hta      # Windows desktop server manager
+    ├── Start-Server.log      # HTA launcher output log
     ├── src/                  # Game engine, weapons, enemies, UI, and assets
     ├── data/                 # Runtime leaderboard JSON
     ├── test/                 # Automated game and server checks
