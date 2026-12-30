@@ -3,6 +3,23 @@
    ============================================================ */
 let AC = null, master, sfxBus, musBus, noiseBuf, muted = false;
 let musicOn = false, mTimer = null, step = 0, nextT = 0;
+/* Per-SFX cooldowns (ms) + active-voice budget so massive late-game AoE
+   clears never flood the Web Audio graph with dozens of simultaneous nodes. */
+const sfxLastT = Object.create(null);
+const SFX_MIN_CD = {
+  hit: 45, crit: 55, die: 55, coin: 65, splat: 60, tilehit: 55,
+  slap: 55, zap: 70, clink: 55, execute: 70, waffle: 45, tile: 50,
+  spit: 65, cork: 50, shatter: 70, sparks: 60,
+};
+let activeVoices = 0;
+const MAX_VOICES = 28;
+function claimVoice(durSec) {
+  if (activeVoices >= MAX_VOICES) return false;
+  activeVoices++;
+  const ms = Math.max(40, Math.min(2000, Math.ceil((durSec + 0.05) * 1000)));
+  setTimeout(() => { if (activeVoices > 0) activeVoices--; }, ms);
+  return true;
+}
 
 function ac() {
   if (!AC) {
@@ -20,7 +37,9 @@ function ac() {
 
 function tone(o) {
   if (muted) return;
-  const a = ac(), t0 = a.currentTime + (o.delay || 0), dur = o.dur || 0.1;
+  const dur = o.dur || 0.1;
+  if (!o.bus && !claimVoice(dur + (o.delay || 0))) return;
+  const a = ac(), t0 = a.currentTime + (o.delay || 0);
   const osc = a.createOscillator(); osc.type = o.type || 'sine';
   osc.frequency.setValueAtTime(Math.max(1, o.f), t0);
   if (o.f2) osc.frequency.exponentialRampToValueAtTime(Math.max(1, o.f2), t0 + dur);
@@ -33,7 +52,9 @@ function tone(o) {
 }
 function noise(o) {
   if (muted) return;
-  const a = ac(), t0 = a.currentTime + (o.delay || 0), dur = o.dur || 0.1;
+  const dur = o.dur || 0.1;
+  if (!o.bus && !claimVoice(dur + (o.delay || 0))) return;
+  const a = ac(), t0 = a.currentTime + (o.delay || 0);
   const src = a.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
   const f = a.createBiquadFilter(); f.type = o.ftype || 'bandpass';
   f.frequency.setValueAtTime(o.f0 || 1000, t0);
@@ -353,7 +374,18 @@ function stopMusic() { musicOn = false; clearInterval(mTimer); mTimer = null; }
 
 export default {
   unlock() { ac(); },
-  sfx(name) { const f = SFX[name]; if (f) f(); },
+  sfx(name) {
+    if (muted) return;
+    const f = SFX[name];
+    if (!f) return;
+    const cd = SFX_MIN_CD[name];
+    if (cd) {
+      const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+      if (now - (sfxLastT[name] || 0) < cd) return;
+      sfxLastT[name] = now;
+    }
+    f();
+  },
   startMusic, stopMusic,
   toggleMute() { muted = !muted; if (muted) stopMusic(); else if (AC) startMusic(); return muted; },
   get muted() { return muted; },

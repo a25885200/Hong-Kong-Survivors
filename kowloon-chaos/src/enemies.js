@@ -183,9 +183,13 @@ function xpPickupValue(pk) {
   return Number.isFinite(pk.val) && pk.val > 0 ? pk.val : pk.kind === 'jade' ? CFG.xp.jadeVal : 1;
 }
 
-/* Merge the first XP pair found within xpMergeR — the survivor keeps its
-   kind and position and absorbs the value, so total XP is conserved
-   exactly while one slot opens up. O(n), early-exit. */
+/* Merge the first XP pair found within xpMergeR — uses O(1) swap-remove
+   so late-game cap enforcement never shifts hundreds of entries. Total XP
+   is conserved identically. */
+function swapRemove(arr, i) {
+  const last = arr.pop();
+  if (i < arr.length) arr[i] = last;
+}
 function mergeNearbyXp(G) {
   const pk = G.pickups;
   const R2 = CFG.economy.xpMergeR * CFG.economy.xpMergeR;
@@ -195,7 +199,7 @@ function mergeNearbyXp(G) {
     if (!isXpKind(q.kind)) { last = null; continue; }
     if (last && dist2(last.x, last.y, q.x, q.y) < R2) {
       last.val = xpPickupValue(last) + xpPickupValue(q);
-      pk.splice(i, 1);
+      swapRemove(pk, i);
       return true;
     }
     last = q;
@@ -213,7 +217,7 @@ function mergeAnyXp(G) {
     if (!isXpKind(q.kind)) continue;
     if (!first) { first = q; continue; }
     first.val = xpPickupValue(first) + xpPickupValue(q);
-    pk.splice(i, 1);
+    swapRemove(pk, i);
     return true;
   }
   return false;
@@ -229,7 +233,7 @@ function evictOldestNonXp(G) {
     if (q.t > oldest) { oldest = q.t; idx = i; }
   }
   if (idx < 0) return false; // empty field — nothing to evict
-  pk.splice(idx, 1);
+  swapRemove(pk, idx);
   return true;
 }
 
@@ -240,17 +244,34 @@ export function reserveXpSlot(G) {
 }
 
 /* The single loot entry point. Non-XP pickups are rejected only when no
-   slot can be freed without discarding the remaining XP. */
+   slot can be freed without discarding the remaining XP. When the field is
+   already crowded with coins, incoming coins coalesce into nearby coins
+   immediately to keep draw overdraw low without losing any XP. */
 export function pushPickup(G, pk) {
-  if (G.pickups.length < CFG.economy.pickupCap) { G.pickups.push(pk); return true; }
+  const list = G.pickups;
+  if (pk.kind === 'coin' && list.length >= 160) {
+    const start = Math.max(0, list.length - 48);
+    const R2 = 56 * 56;
+    for (let i = list.length - 1; i >= start; i--) {
+      const q = list[i];
+      if (q.kind === 'coin' && !q.magnet && dist2(q.x, q.y, pk.x, pk.y) < R2) {
+        q.val = xpPickupValue(q) + xpPickupValue(pk);
+        return true;
+      }
+    }
+  }
+  if (list.length < CFG.economy.pickupCap) { list.push(pk); return true; }
   if (!reserveXpSlot(G)) {
     if (!isXpKind(pk.kind)) return false;
-    const existingXp = G.pickups.find(q => isXpKind(q.kind));
-    if (!existingXp) return false;
-    existingXp.val = xpPickupValue(existingXp) + xpPickupValue(pk);
-    return true;
+    for (let i = 0; i < list.length; i++) {
+      if (isXpKind(list[i].kind)) {
+        list[i].val = xpPickupValue(list[i]) + xpPickupValue(pk);
+        return true;
+      }
+    }
+    return false;
   }
-  G.pickups.push(pk);
+  list.push(pk);
   return true;
 }
 
@@ -399,13 +420,15 @@ export function applyAilment(G, e, weaponIndex, hitDmg = 0) {
     case 'shock': {
       let chained = 0;
       const chainDamage = hitDmg * (0.42 * effect);
-      for (const other of G.enemies) {
-        if (chained >= 3 || other === e || other.hp <= 0) continue;
+      const shockCands = G.enemyGrid ? G.enemyGrid.query(e.x, e.y, 260, false) : G.enemies;
+      for (let i = 0; i < shockCands.length; i++) {
+        const other = shockCands[i];
+        if (other === e || other.hp <= 0) continue;
         if (dist2(e.x, e.y, other.x, other.y) > 260 * 260) continue;
         G.zaps = G.zaps || [];
         G.zaps.push({ x1: e.x, y1: e.y - 8, x2: other.x, y2: other.y - 8, t: 0.18, seed: rand(10) });
         damageEnemy(G, other, chainDamage, { src: 'shock', ang: Math.atan2(e.y - other.y, e.x - other.x), kb: 0.45 });
-        chained++;
+        if (++chained >= 3) break;
       }
       A.sfx('zap');
       break;
@@ -599,6 +622,36 @@ export function dropPickups(G, e, xp) {
 /* ---------------- AI update ---------------- */
 export function update(G, dt) {
   const p = G.player;
+  const grid = G.enemyGrid;
+  // Inverted spatial-grid passes for puddles & caltrops: O(puddles × local foes)
+  // instead of scanning 40 puddles + 12 caltrops for every one of 700 enemies.
+  if (G.puddles.length) {
+    for (let j = 0; j < G.puddles.length; j++) {
+      const pd = G.puddles[j], r2 = pd.r * pd.r;
+      const cands = grid ? grid.query(pd.x, pd.y, pd.r, false) : G.enemies;
+      for (let i = 0; i < cands.length; i++) {
+        const e = cands[i];
+        if (e.hp > 0 && e.slowT < 0.2 && dist2(e.x, e.y, pd.x, pd.y) < r2) e.slowT = 0.2;
+      }
+    }
+  }
+  if (G.caltrops.length) {
+    for (let j = 0; j < G.caltrops.length; j++) {
+      const cd = G.caltrops[j], r2 = cd.r * cd.r;
+      const cands = grid ? grid.query(cd.x, cd.y, cd.r, false) : G.enemies;
+      for (let i = 0; i < cands.length; i++) {
+        const e = cands[i];
+        if (e.hp <= 0 || dist2(e.x, e.y, cd.x, cd.y) >= r2) continue;
+        e.slowT = Math.max(e.slowT, 0.2);
+        e.calAcc += 6 * dt;
+        if (e.calAcc >= 1) {
+          const cdg = Math.floor(e.calAcc); e.calAcc -= cdg;
+          e.hp -= cdg;
+          if (e.hp <= 0) killEnemy(G, e, { src: 'cal' });
+        }
+      }
+    }
+  }
   for (const e of G.enemies) {
     if (e.hp <= 0) continue;
     e.flash = Math.max(0, e.flash - dt);
@@ -648,24 +701,7 @@ export function update(G, dt) {
     } else {
       e.poisonLabelT = 0;
     }
-    // syrup puddles & caltrop glass slow
-    if (G.puddles.length) {
-      for (const pd of G.puddles) { if (dist2(e.x, e.y, pd.x, pd.y) < pd.r * pd.r) { e.slowT = 0.2; break; } }
-    }
-    if (G.caltrops.length) {
-      for (const cd of G.caltrops) {
-        if (dist2(e.x, e.y, cd.x, cd.y) < cd.r * cd.r) {
-          e.slowT = Math.max(e.slowT, 0.2);
-          e.calAcc += 6 * dt;
-          if (e.calAcc >= 1) {
-            const cdg = Math.floor(e.calAcc); e.calAcc -= cdg;
-            e.hp -= cdg;
-            if (e.hp <= 0) { killEnemy(G, e, { src: 'cal' }); }
-          }
-          break;
-        }
-      }
-    }
+    // (puddles & caltrops resolved in the inverted spatial pass above)
     // knockback
     e.x += e.kx * dt; e.y += e.ky * dt;
     const kd = Math.exp(-7 * dt); e.kx *= kd; e.ky *= kd;
@@ -749,7 +785,11 @@ export function update(G, dt) {
           A.sfx('ding');
           Particles.callout(p.x, p.y - 44, 'DING!', '#00e5ff');
           Particles.ring(p.x, p.y, '#00e5ff', 210, 9);
-          for (const q of G.enemies) if (q.hp > 0 && dist(q.x, q.y, p.x, p.y) < 265) q.stunT = Math.max(q.stunT, 1.4);
+          const parryCands = grid ? grid.query(p.x, p.y, 265, false) : G.enemies;
+          for (let qi = 0; qi < parryCands.length; qi++) {
+            const q = parryCands[qi];
+            if (q.hp > 0 && dist2(q.x, q.y, p.x, p.y) < 265 * 265) q.stunT = Math.max(q.stunT, 1.4);
+          }
           G.player.wcd[0].s1 = 0; // MTR Express dash refunded — parry → re-dash is THE combo
           Particles.callout(p.x, p.y - 68, 'DASH RESET!', '#ffc400');
         }
@@ -1511,47 +1551,53 @@ export function drawEnemy(ctx, e, t) {
   }
   // unified boss highlight — rim stroke hugging the collision footprint
   if (e.boss) drawBossRim(ctx, e, t);
-  // burn glow
-  if (e.burnT > 0 && !flash) {
-    ctx.save(); ctx.globalAlpha = 0.4 + 0.2 * Math.sin(t * 12 + e.seed);
-    ctx.strokeStyle = '#ff6d1f'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(0, 0, e.r + 5, 0, TAU); ctx.stroke();
-    ctx.restore();
-  }
-  if (e.poisonT > 0) {
-    ctx.save(); ctx.globalAlpha = 0.42 + 0.18 * Math.sin(t * 8);
-    ctx.fillStyle = '#78ff55'; ctx.beginPath(); ctx.arc(0, 0, e.r + 4, 0, TAU); ctx.fill(); ctx.restore();
-  }
-  if (e.curseT > 0) {
-    ctx.save(); ctx.strokeStyle = '#bd68ff'; ctx.lineWidth = 3; ctx.globalAlpha = 0.85;
-    ctx.beginPath(); ctx.arc(0, 0, e.r + 8, 0, TAU); ctx.stroke(); ctx.restore();
-  }
-  if (e.slowT > 0) {
-    ctx.save(); ctx.fillStyle = '#ffc400'; ctx.globalAlpha = 0.9;
-    ctx.beginPath(); ctx.arc(-e.r * 0.35, -e.r - 14, 3, 0, TAU); ctx.fill();
-    ctx.beginPath(); ctx.arc(-e.r * 0.12, -e.r - 19, 3, 0, TAU); ctx.fill(); ctx.restore();
-  }
-  if (e.bleedT > 0) {
-    ctx.save(); ctx.fillStyle = '#ff1744'; ctx.strokeStyle = '#120d1d'; ctx.lineWidth = 1.5;
-    for (let i = 0; i < Math.min(3, e.bleedStacks || 1); i++) {
-      ctx.beginPath(); ctx.moveTo(e.r * 0.18 * i - 4, -e.r - 18); ctx.lineTo(-2 + i * 4, -e.r - 9); ctx.lineTo(3 + i * 4, -e.r - 18); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // status ailments — flat state writes without per-ailment save()/restore()
+  const hasAny = e.burnT > 0 || e.poisonT > 0 || e.curseT > 0 || e.slowT > 0 || e.bleedT > 0 || e.stunT > 0 || e.fearT > 0;
+  if (hasAny) {
+    const prevA = ctx.globalAlpha;
+    if (e.burnT > 0 && !flash) {
+      ctx.globalAlpha = 0.4 + 0.2 * Math.sin(t * 12 + e.seed);
+      ctx.strokeStyle = '#ff6d1f'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, e.r + 5, 0, TAU); ctx.stroke();
     }
-    ctx.restore();
-  }
-  if (e.stunT > 0) {
-    ctx.save(); ctx.translate(0, -e.r - 20);
-    ctx.fillStyle = '#fdf6e3'; ctx.strokeStyle = '#120d1d'; ctx.lineWidth = 2;
-    for (let i = 0; i < 3; i++) {
-      const a = t * 5 + i * TAU / 3;
-      ctx.beginPath(); ctx.arc(Math.cos(a) * 12, Math.sin(a) * 7, 3.5, 0, TAU); ctx.fill(); ctx.stroke();
+    if (e.poisonT > 0) {
+      ctx.globalAlpha = 0.42 + 0.18 * Math.sin(t * 8);
+      ctx.fillStyle = '#78ff55'; ctx.beginPath(); ctx.arc(0, 0, e.r + 4, 0, TAU); ctx.fill();
     }
-    ctx.restore();
-  }
-  if (e.fearT > 0) {
-    ctx.save(); ctx.translate(e.r * 0.7, -e.r - 16);
-    ctx.fillStyle = '#b8a0ff'; ctx.strokeStyle = '#120d1d'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(0, 0, 8, 0, TAU); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#120d1d'; ctx.beginPath(); ctx.arc(-3, -1, 1.2, 0, TAU); ctx.arc(3, -1, 1.2, 0, TAU); ctx.fill(); ctx.restore();
+    if (e.curseT > 0) {
+      ctx.strokeStyle = '#bd68ff'; ctx.lineWidth = 3; ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.arc(0, 0, e.r + 8, 0, TAU); ctx.stroke();
+    }
+    if (e.slowT > 0) {
+      ctx.fillStyle = '#ffc400'; ctx.globalAlpha = 0.9;
+      ctx.beginPath(); ctx.arc(-e.r * 0.35, -e.r - 14, 3, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(-e.r * 0.12, -e.r - 19, 3, 0, TAU); ctx.fill();
+    }
+    if (e.bleedT > 0) {
+      ctx.globalAlpha = 1; ctx.fillStyle = '#ff1744'; ctx.strokeStyle = '#120d1d'; ctx.lineWidth = 1.5;
+      const n = Math.min(3, e.bleedStacks || 1);
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        ctx.moveTo(e.r * 0.18 * i - 4, -e.r - 18); ctx.lineTo(-2 + i * 4, -e.r - 9); ctx.lineTo(3 + i * 4, -e.r - 18); ctx.closePath();
+      }
+      ctx.fill(); ctx.stroke();
+    }
+    if (e.stunT > 0) {
+      ctx.globalAlpha = 1; ctx.fillStyle = '#fdf6e3'; ctx.strokeStyle = '#120d1d'; ctx.lineWidth = 2;
+      const oy = -e.r - 20;
+      for (let i = 0; i < 3; i++) {
+        const a = t * 5 + i * TAU / 3;
+        ctx.beginPath(); ctx.arc(Math.cos(a) * 12, oy + Math.sin(a) * 7, 3.5, 0, TAU); ctx.fill(); ctx.stroke();
+      }
+    }
+    if (e.fearT > 0) {
+      ctx.globalAlpha = 1;
+      const fx = e.r * 0.7, fy = -e.r - 16;
+      ctx.fillStyle = '#b8a0ff'; ctx.strokeStyle = '#120d1d'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(fx, fy, 8, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#120d1d'; ctx.beginPath(); ctx.arc(fx - 3, fy - 1, 1.2, 0, TAU); ctx.arc(fx + 3, fy - 1, 1.2, 0, TAU); ctx.fill();
+    }
+    ctx.globalAlpha = prevA;
   }
   ctx.restore();
 }

@@ -136,26 +136,22 @@ export function drawChargeLane(ctx, e, len, w, t, opts = {}) {
   ctx.save();
   ctx.translate(opts.ox || 0, opts.oy || 0);
   ctx.rotate(ang);
-  const gr = ctx.createLinearGradient(x0, 0, x0 + len, 0);
-  gr.addColorStop(0, `rgba(${colA},${0.5 * pk})`);
-  gr.addColorStop(0.7, `rgba(${colB},${0.32 * pk})`);
-  gr.addColorStop(1, `rgba(${colB},0)`);
-  ctx.fillStyle = gr;
-  ctx.fillRect(x0, -w / 2, len, w);
-  ctx.strokeStyle = `rgba(${colA},${0.85 * pk})`;
-  ctx.lineWidth = 3;
-  ctx.setLineDash([14, 10]);
+  ctx.fillStyle = `rgba(${colA},${0.36 * pk})`;
+  ctx.fillRect(x0, -w / 2, len * 0.65, w);
+  ctx.fillStyle = `rgba(${colB},${0.20 * pk})`;
+  ctx.fillRect(x0 + len * 0.65, -w / 2, len * 0.35, w);
+  ctx.strokeStyle = `rgba(${colA},${0.78 * pk})`;
+  ctx.lineWidth = 2.5;
   ctx.strokeRect(x0, -w / 2, len, w);
-  ctx.setLineDash([]);
   if (opts.chev !== false) {
     ctx.strokeStyle = `rgba(255,233,160,${0.7 * pk})`;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
     for (let i = 0; i < 4; i++) {
       const cx = x0 + 50 + i * (len / 4);
-      ctx.beginPath();
       ctx.moveTo(cx, -w * 0.28); ctx.lineTo(cx + 15, 0); ctx.lineTo(cx, w * 0.28);
-      ctx.stroke();
     }
+    ctx.stroke();
   }
   ctx.restore();
 }

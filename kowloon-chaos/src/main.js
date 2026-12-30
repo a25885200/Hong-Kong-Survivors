@@ -179,7 +179,7 @@ function updatePlayer(dt) {
     p.aim = Math.atan2(G.mouseWY - p.y, G.mouseWX - p.x);
   } else {
     let bd = 900 * 900, best = null;
-    for (const e of enemyCandidates(G, p.x, p.y, 900)) {
+    for (const e of enemyCandidates(G, p.x, p.y, 900, false)) {
       if (e.hp <= 0) continue;
       const d = dist2(e.x, e.y, p.x, p.y);
       if (d < bd) { bd = d; best = e; }
@@ -289,7 +289,7 @@ function updateMinions(dt) {
     m.t -= dt; m.hopT += dt * 9; m.atkCd -= dt;
     if (m.t <= 0) { Particles.smoke(m.x, m.y, 3); G.minions.splice(i, 1); continue; }
     let best = null, bd = 560 * 560;
-    for (const e of enemyCandidates(G, m.x, m.y, 560)) {
+    for (const e of enemyCandidates(G, m.x, m.y, 560, false)) {
       if (e.hp <= 0) continue;
       const d = dist2(e.x, e.y, m.x, m.y);
       if (d < bd) { bd = d; best = e; }
@@ -898,12 +898,23 @@ function draw(t) {
   // super-hazard floor pass — domes, telegraphs, ring fronts, deeds
   SB.drawGround(ctx, G, t);
 
-  // y-sorted entity pass
+  // ground-level pickup pass (no y-sort wrapper overhead or sorting with 700 foes)
   const bounds = getViewBounds(G, 128);
+  for (let i = 0; i < G.pickups.length; i++) {
+    const pk = G.pickups[i];
+    if (inView(pk.x, pk.y, 48, bounds)) drawPickup(ctx, pk, t);
+  }
+
+  // y-sorted entity pass (enemies, minions, player)
   ents.length = 0;
-  for (const e of G.enemies) if (inView(e.x, e.y, e.r + 24, bounds)) ents.push(entRef(e.y, 0, e));
-  for (const m of G.minions) if (inView(m.x, m.y, m.r + 24, bounds)) ents.push(entRef(m.y, 2, m));
-  for (const pk of G.pickups) if (inView(pk.x, pk.y, 48, bounds)) ents.push(entRef(pk.y, 3, pk));
+  for (let i = 0; i < G.enemies.length; i++) {
+    const e = G.enemies[i];
+    if (inView(e.x, e.y, e.r + 24, bounds)) ents.push(entRef(e.y, 0, e));
+  }
+  for (let i = 0; i < G.minions.length; i++) {
+    const m = G.minions[i];
+    if (inView(m.x, m.y, m.r + 24, bounds)) ents.push(entRef(m.y, 2, m));
+  }
   ents.push(entRef(p.y + 2, 1, p));
   ents.sort((a, b) => a.y - b.y);
   for (const en of ents) {
@@ -920,8 +931,7 @@ function draw(t) {
     } else if (en.k === 1) {
       drawPlayer(ctx, G, p, t);
       W.drawHeld(ctx, G, p, t);
-    } else if (en.k === 2) E.drawMinion(ctx, en.o, t);
-    else drawPickup(ctx, en.o, t);
+    } else E.drawMinion(ctx, en.o, t);
   }
   for (const en of ents) { en.o = null; entPool.push(en); } // hand wrappers back to the pool
   ents.length = 0;
@@ -970,7 +980,7 @@ function draw(t) {
 /* ---------------- resize ---------------- */
 function resize() {
   G.vw = innerWidth; G.vh = innerHeight;
-  G.dpr = Math.min(2.5, devicePixelRatio || 1);
+  G.dpr = Math.min(1.5, devicePixelRatio || 1);
   canvas.width = Math.round(G.vw * G.dpr);
   canvas.height = Math.round(G.vh * G.dpr);
   const g = ctx.createRadialGradient(G.vw / 2, G.vh / 2, Math.min(G.vw, G.vh) * 0.42, G.vw / 2, G.vh / 2, Math.max(G.vw, G.vh) * 0.74);

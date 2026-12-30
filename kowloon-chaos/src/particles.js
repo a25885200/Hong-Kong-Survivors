@@ -14,12 +14,14 @@ import { Pool, TAU, rand, randi, pick, clamp, getViewBounds, inView } from './en
 const INK = '#120d1d';
 const P = [];
 const pool = new Pool(() => ({ alive: false }), 900);
+const MAX_DNUMS = 48;
+let liveDnums = 0;
 
 function base() { return pool.get() || null; }
 function kill(p) { p.alive = false; }
 
 export const Particles = {
-  reset() { pool.clear(); P.length = 0; },
+  reset() { pool.clear(); P.length = 0; liveDnums = 0; },
 
   _add(o) { const p = base(); if (!p) return null; Object.assign(p, o); p.t = 0; p.alive = true; P.push(p); return p; },
 
@@ -37,7 +39,10 @@ export const Particles = {
     }
   },
   dnum(x, y, txt, color = '#fff', big = false) {
-    this._add({ type: 'dnum', x: x + rand(-8, 8), y: y - 10, vx: rand(-30, 30), vy: big ? -230 : -170, g: 460, life: 0.85, size: big ? 24 : 17, color, rot: rand(-0.14, 0.14), txt, layer: 1 });
+    if (liveDnums >= MAX_DNUMS) return;
+    if (this._add({ type: 'dnum', x: x + rand(-8, 8), y: y - 10, vx: rand(-30, 30), vy: big ? -230 : -170, g: 460, life: 0.85, size: big ? 24 : 17, color, rot: rand(-0.14, 0.14), txt, layer: 1 })) {
+      liveDnums++;
+    }
   },
   callout() {
     // In-world effect labels are intentionally disabled.
@@ -131,7 +136,7 @@ export const Particles = {
     for (const p of P) {
       if (!p.alive) continue;
       p.t += dt;
-      if (p.t >= p.life) { kill(p); continue; }
+      if (p.t >= p.life) { if (p.type === 'dnum' && liveDnums > 0) liveDnums--; kill(p); continue; }
       p.vy += p.g * dt;
       p.x += p.vx * dt; p.y += p.vy * dt;
       p.rot += p.vrot * dt;
@@ -193,10 +198,10 @@ export const Particles = {
           ctx.restore(); break;
         }
         case 'smoke': {
-          ctx.save(); ctx.globalAlpha = (1 - k) * 0.8;
+          ctx.globalAlpha = (1 - k) * 0.8;
           ctx.fillStyle = p.color;
           ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (0.7 + k * 0.9), 0, TAU); ctx.fill();
-          ctx.restore(); break;
+          break;
         }
         case 'after': {
           ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
@@ -265,15 +270,15 @@ export const Particles = {
         ctx.restore();
       } else if (p.type === 'dust') {
         if (!inView(p.x, p.y, p.size * 2, bounds)) continue;
-        ctx.save(); ctx.globalAlpha = (1 - k) * 0.85;
+        ctx.globalAlpha = (1 - k) * 0.85;
         ctx.fillStyle = p.color;
         ctx.beginPath(); ctx.ellipse(p.x, p.y, p.size * (0.7 + k * 1.3), p.size * 0.62 * (0.7 + k * 1.3), 0, 0, TAU); ctx.fill();
-        ctx.restore();
       } else if (p.type === 'crack') {
         if (!inView(p.x, p.y, p.size * 1.3, bounds)) continue;
         this._drawCrack(ctx, p, k);
       }
     }
+    ctx.globalAlpha = 1;
   },
 
   /* deterministic jagged radial cracks — seeded per impact so a slam's

@@ -69,7 +69,7 @@ export const UI = {
     document.querySelectorAll('#stats-rows .sp-sub').forEach(v => { el.spSub[v.dataset.k] = v; });
     document.querySelectorAll('#stats-rows .sp-ic').forEach(cv => this.paintIcon(cv.dataset.ic, cv.getContext('2d'), 24));
     el.statsTab.addEventListener('click', () => this.toggleStats());
-    this.last = { lv: -1, hp: -1, sh: -1, hpMax: 0, time: '', kills: -1, wpn: -1, beltN: -1, boss: -1, bossMods: '', s1p: -1, s2p: -1, s1r: null, s2r: null, q1: -1, q2: -1, d1: false, d2: false, pipN: -1, syn: '', hintFade: false, bossIntro: '', sp: {}, edTop: 1, edBot: 1, edLeft: 1, edBoss: 1 };
+    this.last = { lv: -1, hp: -1, sh: -1, hpMax: 0, xpPct: -1, bossPct: -1, time: '', kills: -1, wpn: -1, beltN: -1, boss: -1, bossMods: '', s1p: -1, s2p: -1, s1r: null, s2r: null, q1: -1, q2: -1, d1: false, d2: false, pipN: -1, syn: '', hintFade: false, bossIntro: '', sp: {}, statsT: -1, edTop: 1, edBot: 1, edLeft: 1, edBoss: 1 };
 
     // belt slot clicks — slot index 0-3
     el.slots.forEach((s, i) => s.addEventListener('click', () => { if (i < G.belt.length && G.state === 'play') this.hooks.onSwap(i); }));
@@ -218,7 +218,8 @@ export const UI = {
   update(G) {
     const L = this.last, el = this.el, p = G.player;
     // XP
-    el.xpFill.style.width = clamp(p.xp / p.xpNext * 100, 0, 100) + '%';
+    const xpPct = Math.round(clamp(p.xp / p.xpNext * 100, 0, 100) * 10) / 10;
+    if (xpPct !== L.xpPct) { L.xpPct = xpPct; el.xpFill.style.width = xpPct + '%'; }
     if (G.stats.lv !== L.lv) {
       L.lv = G.stats.lv; el.lvNum.textContent = L.lv;
       el.lvBadge.classList.remove('bump'); void el.lvBadge.offsetWidth; el.lvBadge.classList.add('bump');
@@ -242,7 +243,10 @@ export const UI = {
       while (el.pipWrap.children.length > pipN) el.pipWrap.removeChild(el.pipWrap.lastChild);
       el.pips = [...el.pipWrap.children];
     }
-    el.pips.forEach((pip, i) => pip.classList.toggle('off', i >= p.shield));
+    if (pipN !== L.pipN || p.shield !== L.sh) {
+      L.sh = p.shield;
+      el.pips.forEach((pip, i) => pip.classList.toggle('off', i >= p.shield));
+    }
     // timer / kills
     const ts = fmtTime(G.time);
     if (ts !== L.time) { L.time = ts; el.timer.textContent = ts; }
@@ -253,7 +257,8 @@ export const UI = {
       el.bossBar.classList.remove('hidden');
       el.bossBar.dataset.boss = bi.key;
       if (bi.name !== L.boss) { L.boss = bi.name; el.bossName.textContent = bi.name; }
-      el.bossFill.style.width = clamp(bi.frac * 100, 0, 100) + '%';
+      const bossPct = Math.round(clamp(bi.frac * 100, 0, 100) * 10) / 10;
+      if (bossPct !== L.bossPct) { L.bossPct = bossPct; el.bossFill.style.width = bossPct + '%'; }
       // repeat-evolution chips — palette + elite modifiers under the bar
       const modKey = (bi.pal ? bi.pal.id : '') + '#' + (bi.mods ? bi.mods.map(m => m.id).join(',') : '') + (bi.super ? '~S' : '');
       if (modKey !== L.bossMods) {
@@ -314,8 +319,11 @@ export const UI = {
     if (wantFade !== L.hintFade) { L.hintFade = wantFade; el.hint.classList.toggle('faded', wantFade); }
     // edge clearance — HUD clusters recede when the player crowds a screen edge
     this.updateEdgeDim(G);
-    // left stats panel
-    this.updateStats(G);
+    // left stats panel — skip formatting & DOM churn while collapsed, throttle to 10Hz
+    if (G.statsOpen && (L.statsT < 0 || G.time - L.statsT >= 0.1 || G.time < L.statsT)) {
+      L.statsT = G.time;
+      this.updateStats(G);
+    }
   },
 
   /* Edge clearance: the HUD cluster nearest a screen edge fades back when the
@@ -344,7 +352,10 @@ export const UI = {
   toggleStats() {
     if (!this.el.statsPanel) return;
     this.el.statsPanel.classList.toggle('collapsed');
-    if (this.G) this.G.statsOpen = !this.el.statsPanel.classList.contains('collapsed');
+    if (this.G) {
+      this.G.statsOpen = !this.el.statsPanel.classList.contains('collapsed');
+      if (this.G.statsOpen) { this.last.statsT = -1; this.updateStats(this.G); }
+    }
     A.sfx('click');
   },
 

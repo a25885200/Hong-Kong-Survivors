@@ -1718,10 +1718,10 @@ export function drawPlayer(ctx, G, p, t) {
   const gx = Math.cos(p.aim) * 6.5, gy = Math.sin(p.aim) * 2.4;
   ctx.save();
   ctx.translate(gx, -28 + gy); ctx.rotate(Math.cos(p.aim) * 0.12);
+  ctx.fillStyle = 'rgba(10,255,216,0.28)';
+  ctx.beginPath(); ctx.roundRect(-11.5, -5.8, 23, 11.6, 5.5); ctx.fill();
   ctx.fillStyle = '#0affd8';
-  ctx.shadowColor = '#0affd8'; ctx.shadowBlur = 10;
   ctx.beginPath(); ctx.roundRect(-8.5, -3.4, 17, 6.8, 3.4); ctx.fill();
-  ctx.shadowBlur = 0;
   ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,0.75)';
   ctx.beginPath(); ctx.roundRect(-6.5, -2.2, 5, 2, 1); ctx.fill();
@@ -1753,16 +1753,24 @@ export function drawPlayer(ctx, G, p, t) {
    PICKUPS
    ============================================================ */
 const pickupSprites = new Map();
-const PICKUP_SPRITE_SIZE = 96;
+/* Tight per-kind sprite bounds so coins/jade/buns do not blit oversized
+   transparent 96×96 quads (cuts pickup overdraw by ~5-7×). */
+const PICKUP_SPRITE_SIZES = {
+  coin: 32, jade: 34, bun: 38, xiaolongbao: 44, magnet: 34,
+  shield: 56, refresh: 56, chest: 96,
+};
+const PICKUP_SPRITE_DEFAULT = 48;
 
 function pickupSprite(kind) {
   let sprite = pickupSprites.get(kind);
   if (sprite) return sprite;
+  const sz = PICKUP_SPRITE_SIZES[kind] || PICKUP_SPRITE_DEFAULT;
   sprite = document.createElement('canvas');
-  sprite.width = sprite.height = PICKUP_SPRITE_SIZE * 2;
+  sprite.width = sprite.height = sz * 2;
+  sprite._sz = sz;
   const spriteCtx = sprite.getContext('2d');
   spriteCtx.scale(2, 2);
-  drawPickup(spriteCtx, { kind, x: PICKUP_SPRITE_SIZE / 2, y: PICKUP_SPRITE_SIZE / 2, seed: 0, magnet: false, vx: 0, vy: 0, val: 1 }, 0, true);
+  drawPickup(spriteCtx, { kind, x: sz / 2, y: sz / 2, seed: 0, magnet: false, vx: 0, vy: 0, val: 1 }, 0, true);
   pickupSprites.set(kind, sprite);
   return sprite;
 }
@@ -1795,7 +1803,9 @@ export function drawPickup(ctx, pk, t, renderSprite = false) {
       ctx.rotate(t * 1.9 + pk.seed);
       ctx.scale(pulse, pulse);
     }
-    ctx.drawImage(pickupSprite(pk.kind), -PICKUP_SPRITE_SIZE / 2, -PICKUP_SPRITE_SIZE / 2, PICKUP_SPRITE_SIZE, PICKUP_SPRITE_SIZE);
+    const sp = pickupSprite(pk.kind);
+    const sz = sp._sz || PICKUP_SPRITE_SIZES[pk.kind] || PICKUP_SPRITE_DEFAULT;
+    ctx.drawImage(sp, -sz / 2, -sz / 2, sz, sz);
     ctx.restore();
     return;
   }

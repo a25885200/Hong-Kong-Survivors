@@ -78,13 +78,14 @@ const projSpeedMul = G => Math.max(0.2, 1 + ((G.stats && G.stats.projSpeed) || 0
 const PIERCE_KINDS = new Set(['waffle', 'mahjong', 'slipper', 'shard', 'homing', 'shrap']);
 
 /* Pierce bookkeeping at a collision — returns true when the projectile is
-   CONSUMED on this hit, false when a pierce stack carries it onward. */
+   CONSUMED on this hit, false when a pierce stack carries it onward.
+   Uses a Set for O(1) duplicate checks on high-pierce weapons. */
 function consumeHit(pr, e) {
   if (!PIERCE_KINDS.has(pr.kind)) return true;
   if ((pr.pierce || 0) <= 0) return true;
-  if (!pr.hit) pr.hit = [];
-  if (pr.hit.indexOf(e) !== -1) return true; // already pierced this foe
-  pr.hit.push(e);
+  if (!pr.hit) pr.hit = new Set();
+  if (pr.hit.has(e)) return true; // already pierced this foe
+  pr.hit.add(e);
   pr.pierce--;
   return false;
 }
@@ -504,7 +505,7 @@ export const W = {
     for (let i = 0; i < n; i++) {
       const a = p.aim + (i - (n - 1) / 2) * 0.16 + rand(-0.07, 0.07);
       lastA = a;
-      spawnProj({ kind: 'waffle', x: p.x + Math.cos(a) * 22, y: p.y - 6 + Math.sin(a) * 22, vx: Math.cos(a) * 660 * sp, vy: Math.sin(a) * 660 * sp, dmg: base, life: 1.05, bounce: 2, hostile: false, rot: rand(TAU), vrot: rand(-10, 10), r: 8 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10), pierce: rollFractionalCount((G.stats && G.stats.pierce) || 0), hit: [] });
+      spawnProj({ kind: 'waffle', x: p.x + Math.cos(a) * 22, y: p.y - 6 + Math.sin(a) * 22, vx: Math.cos(a) * 660 * sp, vy: Math.sin(a) * 660 * sp, dmg: base, life: 1.05, bounce: 2, hostile: false, rot: rand(TAU), vrot: rand(-10, 10), r: 8 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10), pierce: rollFractionalCount((G.stats && G.stats.pierce) || 0), hit: new Set() });
     }
     A.sfx('waffle');
     // muzzle steam from the last barrel's bearing
@@ -520,7 +521,7 @@ export const W = {
     for (let i = 0; i < n; i++) {
       const a = p.aim + (i - (n - 1) / 2) * 0.19 + rand(-0.03, 0.03);
       const face = pick([0, 1, 2]);
-      spawnProj({ kind: 'mahjong', x: p.x + Math.cos(a) * 22, y: p.y - 6 + Math.sin(a) * 22, vx: Math.cos(a) * 820 * sp, vy: Math.sin(a) * 820 * sp, dmg: base, life: 1.7, bounce: 4, hostile: false, rot: a, vrot: rand(-16, 16), r: 9 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10), face, pierce: rollFractionalCount((G.stats && G.stats.pierce) || 0), hit: [] });
+      spawnProj({ kind: 'mahjong', x: p.x + Math.cos(a) * 22, y: p.y - 6 + Math.sin(a) * 22, vx: Math.cos(a) * 820 * sp, vy: Math.sin(a) * 820 * sp, dmg: base, life: 1.7, bounce: 4, hostile: false, rot: a, vrot: rand(-16, 16), r: 9 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10), face, pierce: rollFractionalCount((G.stats && G.stats.pierce) || 0), hit: new Set() });
     }
     Particles.sparks(p.x + Math.cos(p.aim) * 26, p.y + Math.sin(p.aim) * 26, '#00e5ff', 4, 240);
     p.vx -= Math.cos(p.aim) * 60; p.vy -= Math.sin(p.aim) * 60;
@@ -537,7 +538,7 @@ export const W = {
         kind: 'slipper', x: p.x + Math.cos(a) * 20, y: p.y - 6 + Math.sin(a) * 20,
         vx: Math.cos(a) * 780 * sp, vy: Math.sin(a) * 780 * sp, dmg: base,
         life: 1.5, bounce: 0, hostile: false, rot: a, vrot: 14, r: 12 * sm, sizeMul: sm,
-        z: 0, vz: 0, g: 0, seed: rand(10), pierce: Infinity, hit: [], cleared: false,
+        z: 0, vz: 0, g: 0, seed: rand(10), pierce: Infinity, hit: new Set(), cleared: false,
       });
     }
     A.sfx('whoosh');
@@ -688,8 +689,9 @@ export const W = {
       Particles.paper(p.x + Math.cos(ga) * 84, p.y - 6 + Math.sin(ga) * 84, 1);
     }
     const n = 3 + (G.fanN || 0);
-    for (let i = 0; i < G.enemies.length; i++) {
-      const e = G.enemies[i];
+    const orbCands = enemyCandidates(G, p.x, p.y, 100, false);
+    for (let i = 0; i < orbCands.length; i++) {
+      const e = orbCands[i];
       if (e.hp <= 0 || e.orbCd > 0) continue;
       for (let k = 0; k < n; k++) {
         const a = G.orb.ang + (k / n) * TAU;
@@ -735,10 +737,20 @@ export const W = {
       const sm = projSizeMul(G), sp = projSpeedMul(G);
       for (let i = 0; i < 10; i++) {
         const a = sa + Math.PI + rand(-1.1, 1.1);
-        spawnProj({ kind: 'shrap', x: p.x, y: p.y - 6, vx: Math.cos(a) * rand(300, 620) * sp, vy: Math.sin(a) * rand(300, 620) * sp, dmg: this.skillDmg(G, 3, WEAPONS[3].r1), life: 0.8, bounce: 1, hostile: false, rot: rand(TAU), vrot: rand(-18, 18), r: 7 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10), face: randi(0, 2), pierce: rollFractionalCount(G.stats.pierce || 0), hit: [] });
+        spawnProj({ kind: 'shrap', x: p.x, y: p.y - 6, vx: Math.cos(a) * rand(300, 620) * sp, vy: Math.sin(a) * rand(300, 620) * sp, dmg: this.skillDmg(G, 3, WEAPONS[3].r1), life: 0.8, bounce: 1, hostile: false, rot: rand(TAU), vrot: rand(-18, 18), r: 7 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10), face: randi(0, 2), pierce: rollFractionalCount(G.stats.pierce || 0), hit: new Set() });
       }
-    } else if (wpn === 4) { // Mom's Aim: 5 golden heat-seeking slippers
-      const tops = G.enemies.filter(e => e.hp > 0).sort((a, b) => b.hp - a.hp).slice(0, 6);
+    } else if (wpn === 4) { // Mom's Aim: 5 golden heat-seeking slippers (top-6 by HP, O(n))
+      const tops = [];
+      for (let i = 0; i < G.enemies.length; i++) {
+        const e = G.enemies[i];
+        if (e.hp <= 0) continue;
+        if (tops.length < 6 || e.hp > tops[tops.length - 1].hp) {
+          let ins = tops.length;
+          while (ins > 0 && tops[ins - 1].hp < e.hp) ins--;
+          tops.splice(ins, 0, e);
+          if (tops.length > 6) tops.length = 6;
+        }
+      }
       A.sfx('homingv');
       Particles.callout(p.x, p.y - 46, '妈妈指示!', '#ffd54a');
       const sm = projSizeMul(G), sp = projSpeedMul(G);
@@ -778,7 +790,7 @@ export const W = {
           kind: 'shard', x: p.x, y: p.y - 8, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
           dmg: this.skillDmg(G, 7, WEAPONS[7].dmg) * 0.35, life: 0.8, bounce: 0, hostile: false,
           rot: a, vrot: rand(-18, 18), r: 6 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10),
-          crit: Math.random() < 0.25, pierce: 1, hit: [],
+          crit: Math.random() < 0.25, pierce: 1, hit: new Set(),
         });
       }
       if (G.caltrops.length > 11) G.caltrops.shift();
@@ -1029,7 +1041,7 @@ export const W = {
       if (pr.kind === 'slipper') {
         pr.rot += pr.vrot * dt;
         if (pr.t > 0.55) {
-          if (!pr.cleared) { pr.cleared = true; pr.hit.length = 0; }
+          if (!pr.cleared) { pr.cleared = true; pr.hit.clear(); }
           const want = Math.atan2(p.y - pr.y, p.x - pr.x);
           const cur = Math.atan2(pr.vy, pr.vx);
           const na = cur + clamp(angDiff(cur, want), -4.6 * dt, 4.6 * dt);
@@ -1091,7 +1103,7 @@ export const W = {
             const sm = projSizeMul(G), sp = projSpeedMul(G);
             for (let k = -1; k <= 1; k++) {
               const a = Math.atan2(pr.vy, pr.vx) + k * 0.5;
-              spawnProj({ kind: 'homing', weapon: 3, x: pr.x, y: pr.y, vx: Math.cos(a) * 480 * sp, vy: Math.sin(a) * 480 * sp, dmg: this.skillDmg(G, 3, 18 / WEAPONS[3].dmg), life: 1.6, bounce: 0, hostile: false, rot: a, vrot: 0, r: 7 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10), pierce: rollFractionalCount(G.stats.pierce || 0), hit: [] });
+              spawnProj({ kind: 'homing', weapon: 3, x: pr.x, y: pr.y, vx: Math.cos(a) * 480 * sp, vy: Math.sin(a) * 480 * sp, dmg: this.skillDmg(G, 3, 18 / WEAPONS[3].dmg), life: 1.6, bounce: 0, hostile: false, rot: a, vrot: 0, r: 7 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10), pierce: rollFractionalCount(G.stats.pierce || 0), hit: new Set() });
             }
             continue;
           }
@@ -1116,10 +1128,10 @@ export const W = {
           }
         }
       } else {
-        for (const e of enemyCandidates(G, pr.x, pr.y, pr.r)) {
+        for (const e of enemyCandidates(G, pr.x, pr.y, pr.r, false)) {
           if (e.hp <= 0) continue;
           // a piercing projectile only bites each foe once per flight
-          if (pr.hit && pr.hit.indexOf(e) !== -1 && PIERCE_KINDS.has(pr.kind)) continue;
+          if (pr.hit && pr.hit.has(e) && PIERCE_KINDS.has(pr.kind)) continue;
           const rr = e.r + pr.r;
           if (dist2(pr.x, pr.y, e.x, e.y) < rr * rr) {
             /* opt.ang convention (ALL sources): direction FROM the enemy
@@ -1136,8 +1148,8 @@ export const W = {
               A.sfx('tilehit');
               Particles.sparks(pr.x, pr.y, pr.face === 1 ? '#ff1744' : '#00e676', 5, 240);
             } else if (pr.kind === 'slipper') {
-              if (pr.hit.includes(e)) continue;
-              pr.hit.push(e);
+              if (pr.hit.has(e)) continue;
+              pr.hit.add(e);
               E.damageEnemy(G, e, pr.dmg, { src: 'slipper', weapon: 4, ang, kb: 1.2 });
               A.sfx('slap');
             } else if (pr.kind === 'gold') {
@@ -1150,7 +1162,7 @@ export const W = {
               pr.bounces--;
               if (pr.bounces <= 0) { pr.alive = false; break; }
               let nb = null, nd = 430 * 430;
-              for (const e2 of G.enemies) { if (e2 === e || e2.hp <= 0) continue; const d = dist2(e2.x, e2.y, pr.x, pr.y); if (d < nd) { nd = d; nb = e2; } }
+              for (const e2 of enemyCandidates(G, pr.x, pr.y, 430, false)) { if (e2 === e || e2.hp <= 0) continue; const d = dist2(e2.x, e2.y, pr.x, pr.y); if (d < nd) { nd = d; nb = e2; } }
               pr.tgt = nb;
               if (!nb) { pr.alive = false; break; }
               const a2 = Math.atan2(nb.y - pr.y, nb.x - pr.x);
@@ -1260,10 +1272,10 @@ export const W = {
           kind: 'shard', x: pr.x, y: pr.y - 8, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
           dmg: Math.max(4, pr.dmg * 0.5), life: 0.7, bounce: 0, hostile: false,
           rot: a, vrot: rand(-16, 16), r: 6 * sm, sizeMul: sm, z: 0, vz: 0, g: 0, seed: rand(10),
-          crit: Math.random() < 0.25, pierce: 1, hit: [],
+          crit: Math.random() < 0.25, pierce: 1, hit: new Set(),
         });
       }
-      for (const e of G.enemies) {
+      for (const e of enemyCandidates(G, pr.x, pr.y, cr, false)) {
         if (e.hp <= 0) continue;
         const d = dist(e.x, e.y, pr.x, pr.y);
         if (d < cr + e.r) {
@@ -1376,7 +1388,12 @@ export const W = {
         }
         case 'slipper': case 'gold': {
           const gold = pr.kind === 'gold';
-          if (gold) { ctx.save(); ctx.shadowColor = '#ffd54a'; ctx.shadowBlur = 14; }
+          if (gold) {
+            ctx.save();
+            ctx.globalAlpha = 0.28; ctx.fillStyle = '#ffd54a';
+            ctx.beginPath(); ctx.ellipse(0, 0, 17, 12, 0, 0, TAU); ctx.fill();
+            ctx.globalAlpha = 1;
+          }
           else { // motion trail
             ctx.save(); ctx.rotate(Math.atan2(pr.vy, pr.vx));
             ctx.globalAlpha = 0.45; ctx.strokeStyle = '#9fd8ff'; ctx.lineWidth = 4; ctx.lineCap = 'round';
@@ -1414,7 +1431,9 @@ export const W = {
              neck + cork, and a travelling specular streak so the spin
              reads through the rotation. */
           ctx.save();
-          ctx.shadowColor = '#3ddc84'; ctx.shadowBlur = 8;
+          ctx.globalAlpha = 0.22; ctx.fillStyle = '#3ddc84';
+          ctx.beginPath(); ctx.roundRect(-10, -16, 20, 32, 7); ctx.fill();
+          ctx.globalAlpha = 1;
           // soda fill (lower two thirds)
           ctx.fillStyle = '#1e7a44';
           ctx.beginPath(); ctx.roundRect(-6, -4, 12, 16, [0, 0, 4.5, 4.5]); ctx.fill();
@@ -1455,7 +1474,11 @@ export const W = {
         case 'shard': {
           ctx.rotate(pr.rot);
           ctx.save();
-          if (pr.crit) { ctx.shadowColor = '#7dffb8'; ctx.shadowBlur = 8; }
+          if (pr.crit) {
+            ctx.globalAlpha = 0.28; ctx.fillStyle = '#7dffb8';
+            ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(-6, -5.5); ctx.lineTo(-3, 0); ctx.lineTo(-6, 5.5); ctx.closePath(); ctx.fill();
+            ctx.globalAlpha = 1;
+          }
           ctx.fillStyle = pr.crit ? '#b8ffd9' : '#3ddc84';
           ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-4, -3.4); ctx.lineTo(-2, 0); ctx.lineTo(-4, 3.4); ctx.closePath(); ctx.fill();
           ctx.strokeStyle = 'rgba(18,13,29,0.7)'; ctx.lineWidth = 1.4; ctx.stroke();
@@ -1511,7 +1534,9 @@ export const W = {
         case 'homing': {
           ctx.rotate(Math.atan2(pr.vy, pr.vx));
           ctx.save();
-          ctx.shadowColor = '#00e5ff'; ctx.shadowBlur = 12;
+          ctx.globalAlpha = 0.28; ctx.fillStyle = '#00e5ff';
+          ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-9, -7.5); ctx.lineTo(-5, 0); ctx.lineTo(-9, 7.5); ctx.closePath(); ctx.fill();
+          ctx.globalAlpha = 1;
           ctx.fillStyle = '#eaffff';
           ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, -5); ctx.lineTo(-4, 0); ctx.lineTo(-7, 5); ctx.closePath(); ctx.fill();
           ctx.strokeStyle = '#00e5ff'; ctx.lineWidth = 2; ctx.stroke();
@@ -1696,11 +1721,12 @@ export const W = {
     for (const z of G.zaps) {
       const k = z.poison ? clamp(z.t / 0.28, 0, 1) : z.t / 0.16;
       ctx.save(); ctx.globalAlpha = k;
-      ctx.strokeStyle = z.poison ? '#78ff55' : '#9ff4ff'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
-      ctx.shadowColor = z.poison ? '#78ff55' : '#00e5ff'; ctx.shadowBlur = 10;
+      ctx.strokeStyle = z.poison ? 'rgba(120,255,85,0.28)' : 'rgba(0,229,255,0.28)'; ctx.lineWidth = 9; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(z.x1, z.y1);
       const mx = (z.x1 + z.x2) / 2 + Math.sin(z.seed * 9) * 14, my = (z.y1 + z.y2) / 2 + Math.cos(z.seed * 7) * 14;
       ctx.lineTo(mx, my); ctx.lineTo(z.x2, z.y2);
+      ctx.stroke();
+      ctx.strokeStyle = z.poison ? '#78ff55' : '#9ff4ff'; ctx.lineWidth = 3.4;
       ctx.stroke();
       ctx.restore();
     }
@@ -1758,10 +1784,10 @@ export const W = {
       ctx.save(); ctx.translate(c.x, c.y);
       ctx.globalAlpha = 0.9 * k;
       ctx.rotate(t * 0.8);
-      ctx.strokeStyle = '#00e676'; ctx.lineWidth = 4;
-      ctx.shadowColor = '#00e676'; ctx.shadowBlur = 16;
+      ctx.strokeStyle = 'rgba(0,230,118,0.26)'; ctx.lineWidth = 11;
       ctx.beginPath(); ctx.ellipse(0, 0, c.r, c.r * 0.82, 0, 0, TAU); ctx.stroke();
-      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#00e676'; ctx.lineWidth = 4;
+      ctx.stroke();
       ctx.lineWidth = 3;
       for (let i = 0; i < 8; i++) {
         const a = i * TAU / 8;
@@ -1790,10 +1816,10 @@ export const W = {
         ctx.fillStyle = '#f7f3e8';
         ctx.beginPath(); ctx.roundRect(-13, -18, 26, 36, 5); ctx.fill();
         ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
-        ctx.save(); ctx.shadowColor = '#ffc400'; ctx.shadowBlur = 10;
+        ctx.strokeStyle = 'rgba(255,196,0,0.32)'; ctx.lineWidth = 6;
+        ctx.strokeRect(-9, -13, 18, 26);
         ctx.strokeStyle = '#ffc400'; ctx.lineWidth = 2.2;
         ctx.strokeRect(-9, -13, 18, 26);
-        ctx.restore();
         ctx.fillStyle = i % 2 ? '#ff1744' : '#00a651';
         ctx.font = '700 13px "Microsoft JhengHei", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText(i % 2 ? '中' : '發', 0, 1);
@@ -1810,10 +1836,11 @@ export const W = {
         ctx.save(); ctx.rotate(bm.ang);
         const bk = bm.t / 0.16;
         ctx.globalAlpha = bk;
-        ctx.strokeStyle = '#c9a06a'; ctx.lineWidth = 6 * bk + 2; ctx.lineCap = 'round';
-        ctx.shadowColor = '#ffdf9e'; ctx.shadowBlur = 12;
+        ctx.strokeStyle = 'rgba(255,223,158,0.3)'; ctx.lineWidth = 12 * bk + 5; ctx.lineCap = 'round';
         // beam length == distance to the target it bit (set at fire time)
         ctx.beginPath(); ctx.moveTo(8, -10); ctx.lineTo(bm.len || 380, -10); ctx.stroke();
+        ctx.strokeStyle = '#c9a06a'; ctx.lineWidth = 6 * bk + 2;
+        ctx.stroke();
         ctx.restore();
       }
       ctx.fillStyle = '#3d4356';
@@ -1900,10 +1927,11 @@ export const W = {
     ctx.save();
     ctx.translate(hx, hy);
     const wcol = WEAPONS[p.wpn].color;
-    ctx.globalAlpha = 0.3 + 0.14 * Math.sin(t * 5);
+    ctx.globalAlpha = 0.16 + 0.08 * Math.sin(t * 5);
     ctx.fillStyle = wcol;
-    ctx.shadowColor = wcol; ctx.shadowBlur = 18;
-    ctx.beginPath(); ctx.arc(5, 0, 15, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(5, 0, 22, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 0.3 + 0.14 * Math.sin(t * 5);
+    ctx.beginPath(); ctx.arc(5, 0, 14, 0, TAU); ctx.fill();
     ctx.restore();
     ctx.save();
     ctx.translate(hx, hy);
@@ -1979,14 +2007,15 @@ export const W = {
     ctx.globalAlpha = Math.min(1, (1 - k) * 2.4 + 0.2);
     ctx.rotate(ang);
     ctx.lineCap = 'round';
-    ctx.strokeStyle = '#ff2a85'; ctx.lineWidth = 7;
-    ctx.shadowColor = '#ff2a85'; ctx.shadowBlur = 18;
+    ctx.strokeStyle = 'rgba(255,42,133,0.28)'; ctx.lineWidth = 15;
     ctx.beginPath(); ctx.moveTo(f.r * 0.28, 0); ctx.lineTo(f.r * 0.97, 0); ctx.stroke();
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.6;
-    ctx.shadowColor = '#00e5ff'; ctx.shadowBlur = 10;
+    ctx.strokeStyle = '#ff2a85'; ctx.lineWidth = 7;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,229,255,0.4)'; ctx.lineWidth = 6;
     ctx.beginPath(); ctx.moveTo(f.r * 0.32, 0); ctx.lineTo(f.r * 0.95, 0); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.6;
+    ctx.stroke();
     // small neon cleaver glyph riding the edge
-    ctx.shadowBlur = 0;
     ctx.translate(f.r * 0.78, 0);
     ctx.fillStyle = '#ffd7ea';
     ctx.strokeStyle = '#ff2a85'; ctx.lineWidth = 2;
@@ -2164,7 +2193,9 @@ export const W = {
       ctx.beginPath(); ctx.roundRect(-4, -3, 10, 7, 3); ctx.fill();
       ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
       ctx.save();
-      ctx.shadowColor = '#ff2a85'; ctx.shadowBlur = 9;
+      ctx.globalAlpha = 0.26; ctx.fillStyle = '#ff2a85';
+      ctx.beginPath(); ctx.roundRect(1, -9, 28, 18, [3, 9, 9, 3]); ctx.fill();
+      ctx.globalAlpha = 1;
       ctx.fillStyle = '#ffd7ea';
       ctx.beginPath(); ctx.roundRect(4, -6, 22, 12, [2, 7, 7, 2]); ctx.fill();
       ctx.strokeStyle = '#ff2a85'; ctx.lineWidth = 2.2; ctx.stroke();

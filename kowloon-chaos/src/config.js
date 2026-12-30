@@ -12,7 +12,7 @@ export const CFG = {
     xp: {
     // Keeps Lv 1–30 identical for Boss 1–2 pacing, then ramps steeply for late-game horde density
     next: lv => Math.floor(
-      5 + lv * 2.8 + Math.pow(lv, 1.62) + Math.pow(Math.max(0, lv - 30), 2.35) * 1.5
+      5 + lv * 2.8 + Math.pow(lv, 1.62) + Math.pow(Math.max(0, lv - 50), 2.35) * 1.35
     ),
     jadeVal: 5,
     guillCoinVal: 2,
