@@ -15,7 +15,7 @@ Every defeated boss drops a **Red Pocket**. Collecting it:
 
 1. **Forces a random unequipped weapon** into a free belt slot (max 4), activating its `CFG.syn` passive gear synergy immediately.
 2. Runs the **New Weapon Acquired** celebration — a brief dramatic freeze (the world holds its breath; no unfair damage), a spring-in card reveal with golden/crimson particle bursts, glowing rim light and a fanfare sting. Click / Space / Enter continues.
-3. **Fallback:** when the belt is full or every weapon in the roster is already owned, the pocket pays out instead — +50 HP, a 30%-of-next-level XP stash and a 10-coin shower.
+3. **Fallback:** when the belt is full or every weapon in the roster is already owned, the pocket pays out instead — +35 HP, a 12%-of-next-level XP stash (minimum 15 XP) and an 8-coin shower.
 
 Duo bosses drop one pocket each; a second pocket queues behind the first reveal.
 
@@ -51,8 +51,8 @@ Duo bosses drop one pocket each; a second pocket queues behind the first reveal.
 | Heavy Caliber | 巨型彈頭 | Deluxe | **+15% projectile size** — sprite AND collision hitbox grow together, 1:1. Projectile-family card | Uncapped |
 | High Velocity | 超音速彈道 | Street | **+18% projectile velocity** — rounds fly hotter across the market. Projectile-family card | Uncapped |
 | More Spirits | 多一隻 | Legendary | +0.8 summons per stack on average; fractional bonus rounds randomly for vortex jiangshi and stove-turret beams | Uncapped |
-| Octopus Wisdom | 章魚智慧 | Deluxe | +15% XP gained from pickups | Uncapped |
-| Lucky Sweep | 執到手軟 | Deluxe | +20% drop rate | Uncapped |
+| Octopus Wisdom | 章魚智慧 | Legendary | +10% XP gained from pickups | Uncapped |
+| Lucky Sweep | 執到手軟 | Deluxe | +30% drop rate | Uncapped |
 | Keen Trigger | 狀態連發 | Deluxe | +20% ailment chance | Uncapped |
 | Potent Ritual | 效果加強 | Deluxe | +16% ailment effect | Uncapped |
 | Lingering Hex | 持續加長 | Deluxe | +16% ailment duration | Uncapped |

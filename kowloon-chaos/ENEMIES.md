@@ -4,17 +4,17 @@ This catalog describes the enemies, elite variants, summoned Jiangshi, and miles
 
 ## Global Rules
 
-- Ordinary enemy spawns are rejected once the live enemy count exceeds 800; boss spawns bypass this check.
+- Ordinary enemy spawns are rejected once the live enemy count reaches 700 (`CFG.enemy.cap`); boss spawns bypass this check, and each spawn tick is clamped to the remaining headroom.
 - Enemies spawn around the outside of the visible arena.
-- Normal enemy HP uses: `definition HP × 0.60 × (1 + minutes × 0.135)`. Elites receive an additional 2× HP multiplier.
-- Enemy damage to the player uses: `definition damage × 1.65 × (1 + minutes × 0.08)`, before player defenses and any attack-specific modifier.
-- Enemy speed increases gradually to a 30% maximum at 10 minutes.
+- Normal enemy HP uses: `definition HP × 0.70 × (1 + minutes × 0.24)`. Elites receive an additional 2.5× HP multiplier.
+- Enemy damage to the player uses: `definition damage × 1.65 × (1 + minutes × 0.085)`, before player defenses and any attack-specific modifier.
+- Enemy speed increases gradually to a 35% maximum (`CFG.enemy.spdRampCap`).
 - The spawn interval starts at 1 second, shrinks by 0.0016 seconds per survival second, and has a 0.25-second floor.
 - Each spawn tick starts with 1 enemy and gains 1 additional enemy every 95 survival seconds.
-- Elite enemies have a 10% base chance, 1.32× radius, 2× HP, and 6× XP.
+- Elite enemies have a 12% base chance, 1.32× radius, 2.5× HP, and 6× XP.
 - Elites replace the first coin drop with a jade pickup and display an HP bar while damaged.
 - Boss encounters are scheduled every 120 seconds and wait for the current encounter to end.
-- Boss HP uses `definition HP × 0.60 × (1 + minutes × 0.135) × 2.5 × (1 + 3.5 × prior boss encounters)`.
+- Boss HP uses `definition HP × 0.70 × (1 + minutes × 0.24) × 2.3 × (1 + 3 × prior boss encounters + prior boss encounters^1.85)` — the first boss stays at baseline while later encounters escalate super-linearly.
 
 ## Spawn Roster
 
@@ -200,10 +200,10 @@ Wall impacts create dust and a shock ring. Player contact applies a 680-unit kno
 
 ## Elite Enemies
 
-Any non-boss enemy may roll elite with the 10% base chance. Elite enemies receive:
+Any non-boss enemy may roll elite with the 12% base chance. Elite enemies receive:
 
 - 1.32× radius
-- 2× HP
+- 2.5× HP
 - 6× XP
 - The first coin drop replaced by a jade pickup
 - A pink HP bar while damaged
@@ -236,7 +236,7 @@ Bosses appear every 120 seconds in this repeating order:
 3. Happy伯 & 屯門娜娜 — Plaza Dance Duo
 4. Jackie Chan — Master of Kung Fu
 
-Only one boss encounter is considered active at a time. Each completed boss cycle adds 350% to the encounter HP multiplier.
+Only one boss encounter is considered active at a time. Each prior boss encounter adds 300% to the encounter HP multiplier, plus a super-linear `prior^1.85` term on top.
 
 ### Scaled sprint bosses
 
@@ -257,7 +257,7 @@ Highlight colors come from the shared `BOSS_META` identity table: 紅VAN霸王 #
 
 - Boss key: `bossvan`
 - Radius: 64
-- Definition HP: 4400
+- Definition HP: 2000
 - Base speed: 170
 - Base contact damage: 26
 - XP: 180
@@ -271,15 +271,15 @@ The van uses four phases:
 - **Run:** Moves in its committed direction at 640 units per second for up to 2.1 seconds.
 - **Recovery:** Slows for 0.9 seconds after the run ends.
 
-Below 50% HP, charge intervals shorten. When a run ends, it releases four Lanterns.
+Below 50% HP, charge intervals shorten and each completed run releases four Lanterns.
 
 ### 點心皇 — King of Dim Sum
 
 - Boss key: `bossdimsum`
 - Radius: 76
-- Definition HP: 10900
+- Definition HP: 1000
 - Base speed: 55
-- Base contact damage: 18
+- Base contact damage: 9
 - XP: 295
 - Knockback: 10
 - Classification: Brute
@@ -296,7 +296,7 @@ Projectiles target random offsets around the player.
 
 - Boss key: `duo`
 - Spawn: Two linked bosses positioned about 104 units to each side of the spawn point
-- Definition HP: 32300 for Happy伯 + 21100 for Tuen Mun Nana
+- Definition HP: 1500 for Happy伯 + 1000 for Tuen Mun Nana
 - XP: 320 for Happy伯 + 310 for Tuen Mun Nana
 - Knockback: 10 each
 - Classification: Brute
@@ -336,8 +336,8 @@ On its first phase transition, Nana bursts a heart ring and summons four Lantern
 
 - Boss key: `bossjacky`
 - Radius: 54 (design radius 30, scale ×1.80)
-- Definition HP: 138400
-- Base speed: 128
+- Definition HP: 2000
+- Base speed: 220
 - Base contact damage: 78
 - XP: 760
 - Knockback: 10
@@ -369,8 +369,8 @@ Every 5-encounter cycle (`floor(bossCount / 5)`) steps the Super Boss slot throu
 `CFG.bossRotation.superboss[cycle % 4]`, so the rotation loops cleanly forever and each
 cycle introduces a different legend. Super Bosses enter with the shared super-roar layered
 over their own signature SFX, a colored screen wash and camera shake. HP rides
-`CFG.enemy.superBossHpMult` (2.2×) on top of the usual boss ramp; damage and speed scale
-through `superBossDmgMult` / `superBossSpdMult`.
+`CFG.enemy.superBossHpMult` (7.5×) on top of the usual boss ramp; damage and speed scale
+through `superBossDmgMult` (1.45×) / `superBossSpdMult` (1.15×).
 
 ### Repeat evolution (cycle ≥ 1)
 
@@ -400,7 +400,7 @@ re-tint through `bossRgb`. Modifiers:
 ### Ailment resistance
 
 Bosses soak ailments — `applyAilment` scales **chance, duration and effectiveness** before
-the roll (`CFG.enemy.bossResist` 40% normal / `superBossResist` 65% super), NaN-safe
+the roll (`CFG.enemy.bossResist` 45% normal / `superBossResist` 70% super), NaN-safe
 against debt cards. The HUD paints a shield badge with the soak percentage beside the boss
 HP bar. The thief's 大茶飯護盾 heist shield additionally soaks 28% while any summoned
 gunman lives (`crewShieldOn`).
@@ -492,7 +492,9 @@ Every world pickup enters through `pushPickup()` — the single entry point. Bel
 appends; at the cap, nearby XP pickups merge first, then the oldest non-XP pickup is evicted. If the field contains
 only XP, two XP pickups merge even when far apart; their combined value is preserved (including jade). Non-XP
 utility drops soft-stop at `pickupCap − xpReserve` (320 − 48 = 272), so uncollected utility drops cannot crowd out
-the XP stream from dying enemies.
+the XP stream from dying enemies. Once the field holds 160+ pickups, incoming coins also coalesce early: a coin
+landing within 56px of a recent coin (scanning the last 48 entries) merges into it instead of appending, keeping
+draw overdraw low without losing any XP.
 
 ### Universal magnet
 
