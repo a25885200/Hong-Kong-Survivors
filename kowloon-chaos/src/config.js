@@ -9,12 +9,15 @@ import { rand } from './engine.js';
 
 export const CFG = {
   /* ---------------- XP curve & pickups ---------------- */
-  xp: {
-    // A steeper exponent slows late-game leveling while keeping early levels quick.
-    next: lv => Math.floor(5 + lv * 2.8 + Math.pow(lv, 1.62)),
+    xp: {
+    // Keeps Lv 1–30 identical for Boss 1–2 pacing, then ramps steeply for late-game horde density
+    next: lv => Math.floor(
+      5 + lv * 2.8 + Math.pow(lv, 1.62) + Math.pow(Math.max(0, lv - 30), 2.35) * 1.5
+    ),
     jadeVal: 5,
     guillCoinVal: 2,
   },
+
   economy: {
     coinDiv: 2,          // coins per kill ≈ round(xp / coinDiv)
     coinMin: 3,          // ★ buffed floor — snappier early progression
