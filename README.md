@@ -4,6 +4,13 @@
 
 Play the hosted game at **https://kowloon-chaos.uncletims.net/**.
 
+## Screenshots
+
+<p align="center">
+  <img src="kowloon-chaos/test/_r0_boot.png" alt="Kowloon Chaos main menu" width="49%">
+  <img src="kowloon-chaos/test/_r2_avenue.png" alt="Kowloon Chaos gameplay in a night market" width="49%">
+</p>
+
 ## Features
 
 - Nine playable weapons with independent attacks and active skills
@@ -33,6 +40,8 @@ kowloon-chaos\Start-Server.hta
 ```
 
 The HTA launcher provides port, Node.js executable, and server-folder settings, plus Start, Restart, Stop, and Close controls. It can open Chrome, Edge, or the default browser after the server is ready and writes live output to `kowloon-chaos\Start-Server.log`.
+
+The launcher frees the selected port before starting the server, runs Node.js without a visible command window, and detects readiness from the local listening port. If the server does not listen within 30 seconds, the launcher reports the last readiness error. Close stops the server first.
 
 For a simple command-window server, run this from the repository root:
 
@@ -96,7 +105,11 @@ Create the publish output with:
 build.bat
 ```
 
-The build copies the game into `dist/kowloon-chaos`. The script also preserves existing leaderboard data and refuses to rebuild if the source and published leaderboard conflict.
+The build creates `dist/kowloon-chaos` with the game, `server.mjs`, and `Start-Server.hta`. The published launcher and server are placed together, so the launcher can use that folder as its default server directory.
+
+Runtime data and the manager log are not copied into the build. The server stores leaderboard data in `data/leaderboard.json` beneath its working folder. To keep the leaderboard outside the replaceable `dist` output, set the launcher’s server folder to a stable location such as `kowloon-chaos`.
+
+Before replacing `dist`, the build preserves an existing published `data/leaderboard.json` in `kowloon-chaos/data/leaderboard.json` when no source copy exists. If both copies exist and differ, the build stops before cleaning the output so neither copy is overwritten.
 
 ## Tests
 
